@@ -82,8 +82,16 @@ def _strip(url: str, *suffixes: str) -> str:
     return url
 
 
-def _openai(cfg: dict, request: dict):
+def _openai_root(cfg: dict) -> str:
     root = _strip(cfg.get("baseUrl") or DEFAULT_BASE_URLS["openai"], "/chat/completions")
+    # A bare host such as https://api.example.com almost always serves the API under /v1.
+    if urllib.parse.urlparse(root).path in ("", "/"):
+        root = root.rstrip("/") + "/v1"
+    return root
+
+
+def _openai(cfg: dict, request: dict):
+    root = _openai_root(cfg)
     messages = [{"role": "system", "content": request["system"]}]
     for m in request["messages"]:
         if m["role"] == "assistant":
@@ -213,8 +221,7 @@ def list_models(cfg: dict, timeout: float = 30) -> list[str]:
             if "generateContent" in (m.get("supportedGenerationMethods") or [])
         ]
     else:
-        root = _strip(cfg.get("baseUrl") or DEFAULT_BASE_URLS["openai"], "/chat/completions")
         auth = f"Bearer {cfg['apiKey']}" if cfg.get("apiKey") else ""
-        data = _http(f"{root}/models", {"authorization": auth}, timeout=timeout)
+        data = _http(f"{_openai_root(cfg)}/models", {"authorization": auth}, timeout=timeout)
         names = [m.get("id") for m in data.get("data") or []]
     return sorted({n for n in names if n})

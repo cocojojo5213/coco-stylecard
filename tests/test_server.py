@@ -244,6 +244,15 @@ class ServerTest(unittest.TestCase):
         self.assertIn("inlineData", call["body"]["contents"][0]["parts"][0])
         self.assertEqual(call["body"]["generationConfig"]["responseMimeType"], "application/json")
 
+    def test_bare_host_gets_v1(self):
+        self.save(provider="openai", baseUrl=self.upstream_url, apiKey=KEY, model="vision-a")
+        image_id = self.analyze()["id"]
+        Upstream.calls.clear()
+        self.assertEqual(self.request("POST", "/api/extract", {"id": image_id})[0], 200)
+        self.assertEqual(Upstream.calls[-1]["path"], "/v1/chat/completions")
+        status, _, data = self.request("GET", "/api/models")
+        self.assertEqual((status, data["models"]), (200, ["vision-a", "vision-b"]))
+
     def test_models_and_upstream_errors(self):
         self.use_openai()
         status, _, data = self.request("GET", "/api/models")
