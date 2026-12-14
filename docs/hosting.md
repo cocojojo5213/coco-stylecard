@@ -2,6 +2,8 @@
 
 The server provides a web workspace and two image endpoints. It runs without a browser or GPU on the server, uses in-memory previews and does not read your desktop settings.
 
+**Licensing:** You may self-host for personal or internal work, including paid client projects. Charging for access to the workspace or API, or integrating the software into a commercial offering, requires [prior written permission](../LICENSE).
+
 **There is no login page.** Anyone who can reach the workspace can use it, including your model if you configure one. Keep the default loopback binding. If upgrading from a preview with a login page, put any remote access controls in place before switching.
 
 ## Deploy with Docker Compose

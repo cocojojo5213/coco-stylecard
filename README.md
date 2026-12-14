@@ -4,7 +4,9 @@ Turn a reference image into a color palette, an editable style card and a prompt
 
 **No sign-in, model or API key is needed to get started.** Coco StyleCard measures colors from image pixels. You can write the style description yourself or ask a vision model to describe the light, texture and technique.
 
-[Quick start](#quick-start) · [Docker and API](#personal-server-and-api) · [Command line](#command-line) · [How it works](#how-it-works)
+[Quick start](#quick-start) · [Docker and API](#personal-server-and-api) · [Command line](#command-line) · [How it works](#how-it-works) · [License](#license)
+
+You can use your results commercially. Selling the software, charging for access or integrating it into a commercial offering requires [written permission](#license).
 
 ## Demo
 
@@ -180,7 +182,18 @@ The sample images are public-domain works from Wikimedia Commons:
 
 ## License
 
-[MIT](LICENSE)
+Starting with version 0.2.0, Coco StyleCard is **source-available** under the [Coco StyleCard Source-Available License 1.0](LICENSE).
+
+| Example | Permission |
+| --- | --- |
+| Study, modify or self-host the tool for yourself or your team's internal workflow | Free |
+| Share a noncommercial fork at no charge | Include the license and copyright notices |
+| Charge a client for a design or use exported palettes, prompts, CSS or cards in a commercial product | Allowed without fees or credit to Coco StyleCard |
+| Sell a renamed copy, run a paid website or API, or integrate the software into a commercial app or service | Prior written permission required |
+
+For example, you can sell a brand palette you designed with Coco StyleCard. To sell customers access to the palette generator itself, [contact cocojojo5213 about a commercial license](https://github.com/cocojojo5213/coco-stylecard/issues/new?title=Commercial%20licensing%20inquiry). GitHub issues are public, so leave out confidential information.
+
+Rights in third-party images and model provider terms still apply. The new license does not revoke MIT permissions for earlier versions through 0.1.0.
 
 ## Acknowledgments
 

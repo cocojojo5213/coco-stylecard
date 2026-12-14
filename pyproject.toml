@@ -1,12 +1,13 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "coco-stylecard"
 description = "Extract reusable visual styles and pixel-accurate color palettes from reference images."
 readme = "README.md"
-license = "MIT"
+license = "LicenseRef-Coco-StyleCard-1.0"
+license-files = ["LICENSE"]
 authors = [{ name = "cocojojo5213" }]
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.26", "pillow>=10.1"]

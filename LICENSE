@@ -1,21 +1,64 @@
-MIT License
+Coco StyleCard Source-Available License 1.0
 
 Copyright (c) 2026 cocojojo5213
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. Scope
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+This license applies to the Coco StyleCard code and documentation distributed
+with it (the "Software"). It also covers copies, substantial portions and
+modified versions of the Software, including renamed or repackaged versions.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. Free use, modification and sharing
+
+Subject to these terms, cocojojo5213 grants you a worldwide, non-exclusive,
+royalty-free license to run, study, copy, modify and self-host the Software.
+You may use it privately or in internal workflows, including to create work
+for paying clients.
+
+You may share original or modified copies free of charge for noncommercial
+purposes. Include this license and retain the copyright notices in each copy.
+
+3. Commercial use of outputs
+
+You may use, modify, publish, distribute and sell the results you create
+with the Software, including palettes, measurements, prompts, style cards,
+CSS variables, JSON and PNG exports. You may include them in commercial
+products and client work. No license fee, attribution or separate permission
+from cocojojo5213 is required for these outputs.
+
+This permission does not cover the Software itself or grant rights in other
+people's images or content. You remain responsible for input rights and any
+applicable model provider terms.
+
+4. Commercial distribution, services and integration
+
+Unless you have prior written permission from cocojojo5213, you may not:
+
+- Sell, rent, license for a fee or otherwise charge for copies of the Software.
+- Charge others for access to the Software or its functionality, including
+  through a website, hosted workspace, API, subscription or pay-per-use service.
+- Bundle, embed or integrate the Software into a commercial product or service
+  offered to others, including through a wrapper, plugin or backend API.
+
+These restrictions apply even if no separate fee is listed for the Software.
+For example, you may charge a client for a palette you design. You may not
+sell access to a tool that lets clients generate palettes using the Software
+without the written permission described above.
+
+For commercial licensing inquiries, contact cocojojo5213 at:
+https://github.com/cocojojo5213/coco-stylecard/issues
+
+5. Other rights
+
+All rights not expressly granted are reserved. This license does not limit
+rights granted by law or by a separate license, including the MIT license
+for previously released versions through 0.1.0. Third-party materials remain
+subject to their own terms.
+
+6. Warranty and liability
+
+To the fullest extent permitted by law, the Software is provided "as is",
+without warranties of any kind, express or implied, including merchantability,
+fitness for a particular purpose and noninfringement. The copyright holder
+is not liable for any claims, damages or other liability arising from the
+Software or its use.
