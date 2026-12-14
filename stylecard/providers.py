@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import socket
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -53,32 +54,41 @@ _HINTS = {
 }
 
 
-def _http(url: str, headers: dict, body: dict | None = None, timeout: float = 180) -> dict:
+_RETRYABLE_STATUS = {502, 503, 504}
+RETRY_DELAY = 1.2
+
+
+def _http(url: str, headers: dict, body: dict | None = None, timeout: float = 180, retries: int = 1) -> dict:
     data = json.dumps(body).encode("utf-8") if body is not None else None
-    req = urllib.request.Request(url, data=data, method="POST" if body is not None else "GET")
-    req.add_header("user-agent", "stylecard")
-    if body is not None:
-        req.add_header("content-type", "application/json")
-    for key, value in headers.items():
-        if value:
-            req.add_header(key, value)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            text = resp.read().decode("utf-8", errors="replace")
-    except urllib.error.HTTPError as err:
-        with err:
-            text = err.read().decode("utf-8", errors="replace")
-        status = err.code if err.code in (401, 403) else 502
-        hint = _HINTS.get(err.code) or (_HINTS[503] if err.code >= 500 else "")
-        message = f"模型接口返回 {err.code}：{_upstream_message(text) or err.reason}{hint}"
-        raise ProviderError(message, status, err.code) from None
-    except (TimeoutError, socket.timeout):
-        raise ProviderError("模型响应超时，请稍后重试或换一个更快的模型", 504) from None
-    except urllib.error.URLError as err:
-        reason = getattr(err, "reason", err)
-        if isinstance(reason, (TimeoutError, socket.timeout)):
+    for attempt in range(retries + 1):
+        req = urllib.request.Request(url, data=data, method="POST" if body is not None else "GET")
+        req.add_header("user-agent", "stylecard")
+        if body is not None:
+            req.add_header("content-type", "application/json")
+        for key, value in headers.items():
+            if value:
+                req.add_header(key, value)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                text = resp.read().decode("utf-8", errors="replace")
+            break
+        except urllib.error.HTTPError as err:
+            with err:
+                text = err.read().decode("utf-8", errors="replace")
+            if err.code in _RETRYABLE_STATUS and attempt < retries:
+                time.sleep(RETRY_DELAY)
+                continue
+            status = err.code if err.code in (401, 403) else 502
+            hint = _HINTS.get(err.code) or (_HINTS[503] if err.code >= 500 else "")
+            message = f"模型接口返回 {err.code}：{_upstream_message(text) or err.reason}{hint}"
+            raise ProviderError(message, status, err.code) from None
+        except (TimeoutError, socket.timeout):
             raise ProviderError("模型响应超时，请稍后重试或换一个更快的模型", 504) from None
-        raise ProviderError(f"无法连接模型接口（{reason}），请检查 Base URL、网络或代理设置") from None
+        except urllib.error.URLError as err:
+            reason = getattr(err, "reason", err)
+            if isinstance(reason, (TimeoutError, socket.timeout)):
+                raise ProviderError("模型响应超时，请稍后重试或换一个更快的模型", 504) from None
+            raise ProviderError(f"无法连接模型接口（{reason}），请检查 Base URL、网络或代理设置") from None
     try:
         return json.loads(text)
     except ValueError:

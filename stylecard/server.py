@@ -157,6 +157,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, public_settings(load_config()))
         if route == "GET /api/models":
             return self._json(200, {"models": providers.list_models(load_config())})
+        if route == "POST /api/models":
+            cfg = apply_settings(self._read_json(), load_config())
+            return self._json(200, {"models": providers.list_models(cfg)})
         if route == "POST /api/analyze":
             ref = load_reference(self._read_body(MAX_IMAGE_BYTES))
             count = _count(parse_qs(url.query).get("count", ["auto"])[0])

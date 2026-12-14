@@ -47,6 +47,8 @@ class Upstream(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.calls.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}})
+        if self.headers.get("Authorization") == "Bearer bad":
+            return self._send(401, {"error": {"message": "Invalid API key"}})
         if self.path == "/v1/models":
             return self._send(200, {"data": [{"id": "vision-b"}, {"id": "vision-a"}, {"id": "vision-a"}]})
         self._send(404, {"error": "not found"})
@@ -256,6 +258,13 @@ class ServerTest(unittest.TestCase):
     def test_models_and_upstream_errors(self):
         self.use_openai()
         status, _, data = self.request("GET", "/api/models")
+        self.assertEqual((status, data["models"]), (200, ["vision-a", "vision-b"]))
+        # Draft POST /api/models must not overwrite saved settings when a draft key fails.
+        status, _, data = self.request("POST", "/api/models", {"provider": "openai", "baseUrl": self.upstream_url, "apiKey": "bad"})
+        self.assertEqual(status, 401)
+        saved = json.loads(Path(os.environ["STYLECARD_CONFIG"]).read_text("utf-8"))
+        self.assertEqual(saved["apiKey"], KEY)
+        status, _, data = self.request("POST", "/api/models", {"provider": "openai", "baseUrl": self.upstream_url, "apiKey": ""})
         self.assertEqual((status, data["models"]), (200, ["vision-a", "vision-b"]))
         image_id = self.analyze()["id"]
         self.save(apiKey="bad")

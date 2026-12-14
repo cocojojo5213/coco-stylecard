@@ -270,11 +270,36 @@ def normalize_card(raw: dict, candidates: list[Swatch], hist: Histogram | None =
     return card, palette
 
 
+_ROLE_EN = {
+    "主色": "main",
+    "辅助色": "secondary",
+    "过渡色": "transition",
+    "暗部": "shadow",
+    "阴影色": "shadow",
+    "深暗部": "deep shadow",
+    "高光": "highlight",
+    "高光色": "highlight",
+    "点缀色": "accent",
+    "取色": "sampled",
+}
+
+
+def _english_role(role: str) -> str:
+    role = role.strip()
+    if role.isascii():
+        return role
+    head = re.split(r"[·・/：:\s]+", role, maxsplit=1)[0]
+    m = re.fullmatch(r"辅助色\s*(\d+)", role)
+    if m:
+        return f"secondary {m.group(1)}"
+    return _ROLE_EN.get(role) or _ROLE_EN.get(head, "")
+
+
 def palette_line(palette: list[dict], lang: str = "zh") -> str:
     if not palette:
         return ""
     if lang == "en":
-        items = [f"{p['role']} {p['hex']}" if p["role"].isascii() else p["hex"] for p in palette]
+        items = [f"{r} {p['hex']}" if (r := _english_role(p["role"])) else p["hex"] for p in palette]
         return "Color palette: " + ", ".join(items)
     return "色卡：" + "、".join(f"{p['role']} {p['hex']}" for p in palette)
 

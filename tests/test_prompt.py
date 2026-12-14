@@ -136,11 +136,12 @@ class PromptTest(unittest.TestCase):
         self.assertIn("无法使用", repair["messages"][2]["content"][0]["text"])
 
     def test_output_formats(self):
-        palette = [{"role": "主色", "hex": "#1F2A44"}, {"role": "点缀色", "hex": "#E8742A"}]
+        palette = [{"role": "主色", "hex": "#1F2A44"}, {"role": "点缀色", "hex": "#E8742A"}, {"role": "头巾蓝", "hex": "#232015"}]
         c = {"prefix": "平涂插画，冷蓝主色", "prefixEn": "flat illustration, cool blue"}
-        self.assertEqual(format_prompt(c, palette), "平涂插画，冷蓝主色\n色卡：主色 #1F2A44、点缀色 #E8742A")
-        self.assertEqual(format_prompt(c, palette, "en"), "flat illustration, cool blue\nColor palette: #1F2A44, #E8742A")
-        self.assertEqual(palette_line([{"role": "main", "hex": "#1F2A44"}], "en"), "Color palette: main #1F2A44")
+        self.assertEqual(format_prompt(c, palette), "平涂插画，冷蓝主色\n色卡：主色 #1F2A44、点缀色 #E8742A、头巾蓝 #232015")
+        self.assertEqual(format_prompt(c, palette, "en"), "flat illustration, cool blue\nColor palette: main #1F2A44, accent #E8742A, #232015")
+        self.assertEqual(palette_line([{"role": "辅助色 2", "hex": "#1F2A44"}, {"role": "主色·雾青灰", "hex": "#8A9690"}], "en"),
+                         "Color palette: secondary 2 #1F2A44, main #8A9690")
         self.assertEqual(format_prompt({"prefix": "只有中文"}, [], "en"), "只有中文")
         self.assertIn("--color-2: #E8742A; /* 点缀色 */", to_css_variables(palette))
 
