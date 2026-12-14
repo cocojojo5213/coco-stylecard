@@ -42,9 +42,9 @@ class Reference:
         }
 
 
-def load_reference(source) -> Reference:
+def load_reference(source, *, max_pixels: int | None = None) -> Reference:
     """Opens an image (bytes or path) and runs the local, pixel-based analysis."""
-    img = open_image(source)
+    img = open_image(source, max_pixels=max_pixels)
     return Reference(img.width, img.height, analyze(analysis_pixels(img)), preview_image(img))
 
 
@@ -66,13 +66,13 @@ def extract_style(ref: Reference, cfg: dict, *, count="auto", language: str = "z
     text = providers.chat(cfg, request, timeout)
     attempts = 1
     try:
-        card, palette = normalize_card(parse_model_json(text), a.candidates, a.histogram, count)
+        card, palette = normalize_card(parse_model_json(text), a.candidates, a.histogram, count, language=language)
     except ValueError as err:
         if on_retry:
             on_retry(str(err))
         text = providers.chat(cfg, build_repair_request(request, text, str(err)), timeout)
         attempts = 2
-        card, palette = normalize_card(parse_model_json(text), a.candidates, a.histogram, count)
+        card, palette = normalize_card(parse_model_json(text), a.candidates, a.histogram, count, language=language)
     return {
         "card": card,
         "palette": palette,

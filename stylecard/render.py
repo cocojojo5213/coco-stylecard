@@ -70,28 +70,37 @@ def _font(kind: str, size: int) -> ImageFont.FreeTypeFont:
 
 
 def _wrap(text: str, font, width: float, max_lines: int) -> list[str]:
-    lines, line = [], ""
-    for token in _TOKEN.findall(text):
-        if font.getlength(line + token) > width and line.strip():
-            lines.append(line.rstrip())
-            line = token.lstrip()
-        else:
+    lines = []
+    for paragraph in text.splitlines():
+        line = ""
+        for token in _TOKEN.findall(paragraph):
+            if line.strip() and font.getlength(line + token) > width:
+                lines.append(line.rstrip())
+                line = ""
+                token = token.lstrip()
             line += token
-    if line.strip():
-        lines.append(line.rstrip())
+        if line.strip():
+            lines.append(line.rstrip())
+        if len(lines) > max_lines:
+            break
     if len(lines) > max_lines:
         lines = lines[:max_lines]
-        lines[-1] = _fit(lines[-1] + "…", font, width)
-    return lines
+        lines[-1] += "…"
+    return [_fit(line, font, width) for line in lines]
 
 
 def _fit(text: str, font, width: float) -> str:
-    text = str(text)
+    text = " ".join(str(text).splitlines())
     if font.getlength(text) <= width:
         return text
-    while text and font.getlength(text + "…") > width:
-        text = text[:-1]
-    return text + "…"
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if font.getlength(text[:mid] + "…") <= width:
+            lo = mid
+        else:
+            hi = mid - 1
+    return text[:lo] + "…"
 
 
 def _share(v: float) -> str:
@@ -122,7 +131,7 @@ def render_card(image: Image.Image, palette: list[dict], card: dict | None = Non
     canvas.paste(image.convert("RGB").resize((img_w, img_h), Image.Resampling.LANCZOS), (x0, y), mask)
 
     y += img_h + 64 * s
-    draw.text((pad, y), _fit(card.get("name") if card else "色卡", f_title, inner), font=f_title, fill=INK)
+    draw.text((pad, y), _fit((card or {}).get("name") or "色卡", f_title, inner), font=f_title, fill=INK)
     y += 66 * s
     subtitle = " · ".join(v for v in (card.get("category"), card.get("subcategory")) if v) if card else "像素实测色卡"
     draw.text((pad, y), _fit(subtitle, f_sub, inner), font=f_sub, fill=MUTED)

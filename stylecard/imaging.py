@@ -14,27 +14,38 @@ PREVIEW_MAX = 1536
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".avif"}
 
 
-def open_image(source) -> Image.Image:
+def open_image(source, *, max_pixels: int | None = None) -> Image.Image:
     """Opens bytes or a path, applies the EXIF orientation and decodes the first frame."""
     try:
-        img = Image.open(io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else source)
-        img = ImageOps.exif_transpose(img)
-        img.load()
+        with Image.open(io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else source) as original:
+            if max_pixels is not None and original.width * original.height > max_pixels:
+                raise ValueError(f"图片尺寸过大，请缩小至 {max_pixels:,} 像素以内")
+            img = ImageOps.exif_transpose(original)
+            img.load()
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError, SyntaxError) as err:
         raise ValueError("无法读取这张图片，请换成 JPG、PNG 或 WebP 格式") from err
     return img
 
 
 def analysis_pixels(img: Image.Image, max_side: int = ANALYSIS_MAX) -> np.ndarray:
-    """RGBA pixels of a box-filtered thumbnail: area averaging creates no new colors at edges."""
-    small = img.convert("RGBA")
-    small.thumbnail((max_side, max_side), Image.Resampling.BOX)
-    return np.asarray(small)
+    """Sample unblended RGB pixels. Exclude transparency before sampling to retain fine line art."""
+    if img.mode == "RGB" and "transparency" not in img.info:
+        pixels = np.asarray(img).reshape(-1, 3)
+    else:
+        rgba = np.asarray(img if img.mode == "RGBA" else img.convert("RGBA")).reshape(-1, 4)
+        visible = rgba[:, 3] >= 128
+        pixels = rgba[:, :3] if visible.all() else rgba[visible, :3]
+    limit = max_side * max_side
+    if len(pixels) <= limit:
+        return pixels
+    # Jitter one sample per equal-area interval so a regular grid cannot alias with stripes.
+    offsets = np.arange(limit) + np.random.default_rng(7).random(limit)
+    return pixels[(offsets * (len(pixels) / limit)).astype(np.intp)]
 
 
 def flatten(img: Image.Image, background=(255, 255, 255)) -> Image.Image:
     """RGB copy with any transparency composited onto `background`."""
-    if img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info):
+    if img.mode in ("RGBA", "LA", "PA") or "transparency" in img.info:
         rgba = img.convert("RGBA")
         canvas = Image.new("RGB", rgba.size, background)
         canvas.paste(rgba, mask=rgba.getchannel("A"))

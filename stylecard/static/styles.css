@@ -244,6 +244,7 @@ textarea {
   border-radius: 999px;
   padding: 5px 12px;
   font-size: 13px;
+  min-width: 0;
   max-width: 280px;
 }
 
@@ -259,6 +260,11 @@ textarea {
   border-radius: 50%;
   background: #2da44e;
   flex: none;
+}
+
+.hosted .chip:disabled {
+  opacity: 1;
+  cursor: default;
 }
 
 .chip.warn {
@@ -432,6 +438,7 @@ textarea {
 .options label,
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   font-size: 13px;
   color: var(--muted);
@@ -560,6 +567,8 @@ textarea {
 }
 
 .badge {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 12px;
   border-radius: 999px;
   padding: 2px 9px;
@@ -576,22 +585,6 @@ textarea {
 .badge.edited {
   background: #fdf1e6;
   color: #9a5414;
-}
-
-#addColorBtn {
-  position: relative;
-  overflow: hidden;
-}
-
-#addColorInput {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-  padding: 0;
-  border: 0;
 }
 
 /* Palette */
@@ -658,7 +651,6 @@ textarea {
   margin: 8px 10px;
   font-size: 12px;
   font-weight: 600;
-  opacity: 0.88;
 }
 
 .sw-tools {
@@ -875,7 +867,8 @@ textarea {
   font-size: 12px;
 }
 
-.seg button.active {
+.seg button.active,
+.seg button.active:hover:not(:disabled) {
   background: var(--primary);
   color: #fff;
 }
@@ -924,7 +917,7 @@ textarea {
 .dialog-shell {
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - 28px);
+  max-height: calc(100dvh - 30px);
 }
 
 .dialog-head {
@@ -944,6 +937,7 @@ textarea {
 
 .dialog-body {
   padding: 16px 20px 18px;
+  min-height: 0;
   overflow-y: auto;
   flex: 1;
 }
@@ -980,6 +974,7 @@ textarea {
 }
 
 .model-picker {
+  min-width: 0;
   margin-top: 6px;
   padding: 10px;
   border: 1px solid var(--line);
@@ -1004,6 +999,9 @@ textarea {
 }
 
 .model-chip {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   padding: 4px 10px;
   border-radius: 999px;
   font-size: 12.5px;
@@ -1020,6 +1018,8 @@ textarea {
 
 .form-feedback {
   margin: 0 20px 10px;
+  max-height: min(25dvh, 10em);
+  overflow-y: auto;
   padding: 9px 12px;
   border-radius: 10px;
   font-size: 13px;
@@ -1036,6 +1036,134 @@ textarea {
 .form-feedback.ok {
   color: var(--ok);
   background: var(--ok-bg);
+}
+
+/* Private workspace */
+.login-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background:
+    radial-gradient(ellipse at 12% 20%, #e3ebe5, transparent 58%),
+    radial-gradient(ellipse at 96% 90%, #f3e6d7, transparent 56%),
+    var(--bg);
+}
+
+.login-panel {
+  width: min(840px, 100%);
+  display: grid;
+  grid-template-columns: 0.92fr 1.08fr;
+  overflow: hidden;
+  background: var(--panel);
+  border-radius: 22px;
+  box-shadow: 0 20px 64px rgba(35, 51, 48, 0.13);
+}
+
+.login-art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.login-form {
+  display: grid;
+  align-content: center;
+  padding: clamp(30px, 5vw, 56px);
+  min-width: 0;
+}
+
+.login-form h1 {
+  font-size: 28px;
+  letter-spacing: 0.02em;
+  margin: 34px 0 0;
+}
+
+.login-form .muted {
+  margin: 4px 0 28px;
+}
+
+.login-form label {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.login-form input {
+  font-size: 16px;
+}
+
+.login-form .primary {
+  padding: 12px;
+  margin-top: 20px;
+  font-weight: 600;
+}
+
+.login-error {
+  color: var(--danger);
+  margin: 10px 0 0;
+}
+
+.api-guide-body {
+  overflow-wrap: anywhere;
+}
+
+.api-guide-body code,
+.api-guide-body pre,
+.api-params dt {
+  font: 13px/1.7 var(--mono);
+}
+
+.api-guide-body pre {
+  margin-top: 12px;
+  background: #173543;
+  color: #f5eeda;
+}
+
+.api-params {
+  margin: 18px 0 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 18px;
+  align-items: baseline;
+  font-size: 13px;
+}
+
+.api-params dd {
+  margin: 0;
+  color: var(--muted);
+}
+
+.dialog-foot a {
+  align-self: center;
+  color: var(--focus);
+  margin-right: auto;
+  font-size: 13px;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 680px) {
+  .login-page {
+    padding: 16px;
+  }
+
+  .login-panel {
+    grid-template-columns: 1fr;
+    max-width: 420px;
+  }
+
+  .login-art {
+    height: clamp(120px, 23vh, 200px);
+    object-position: 50% 38%;
+  }
+
+  .login-form {
+    padding: 26px;
+  }
+
+  .login-form h1 {
+    margin-top: 20px;
+  }
 }
 
 /* History */
@@ -1185,8 +1313,80 @@ textarea {
 }
 
 @media (max-width: 560px) {
+  .topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+    padding: 8px 12px;
+  }
+
+  .top-actions {
+    display: contents;
+  }
+
+  .hosted .topbar {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    gap: 4px;
+  }
+
+  .hosted .history-suffix {
+    display: none;
+  }
+
+  .hosted .top-actions .ghost {
+    padding-inline: 6px;
+  }
+
+  .top-actions .ghost {
+    padding: 7px 8px;
+  }
+
+  .chip {
+    grid-area: 2 / 1 / 3 / -1;
+    max-width: 100%;
+    justify-self: start;
+    padding: 3px 10px;
+  }
+
+  .layout {
+    padding: 12px 10px 32px;
+    gap: 14px;
+  }
+
+  .panel {
+    padding: 14px;
+  }
+
+  .empty {
+    padding: 36px 0;
+  }
+
+  .empty-swatches {
+    max-width: 100%;
+  }
+
+  .dialog-body {
+    padding: 12px;
+  }
+
+  .dialog-head,
+  .dialog-foot {
+    padding: 10px 12px;
+  }
+
+  .form-feedback {
+    margin-inline: 12px;
+  }
+
   .options,
   .card-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-height: 520px) {
+  .topbar,
+  .source {
+    position: static;
   }
 }

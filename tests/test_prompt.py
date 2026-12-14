@@ -55,6 +55,20 @@ class ParseTest(unittest.TestCase):
 
 
 class NormalizeCardTest(unittest.TestCase):
+    def test_explicit_count_fills_missing_colors_without_duplicates(self):
+        main = {"id": CANDIDATES[0].id, "role": "dominant"}
+        reply = card([main, main, {"hex": "#00FF00", "role": "invented"}])
+        for count in (1, 4, 8):
+            with self.subTest(count=count):
+                _, palette = normalize_card(reply, CANDIDATES, ANALYSIS.histogram, count, language="en")
+                colors = {p["hex"] for p in palette}
+                self.assertEqual(len(colors), min(count, len(CANDIDATES)))
+                self.assertEqual(len(colors), len(palette))
+                self.assertLessEqual(colors, {c.hex for c in CANDIDATES})
+                self.assertEqual(palette[0]["role"], "dominant")
+                self.assertTrue(all(p["role"] and p["role"].isascii() for p in palette))
+        self.assertEqual(len(normalize_card(reply, CANDIDATES)[1]), 1)
+
     def test_palette_colors_resolve_to_real_image_colors(self):
         navy = CANDIDATES[0]
         light = next(c for c in CANDIDATES if c.L > 0.85)

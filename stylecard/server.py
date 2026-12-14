@@ -63,10 +63,20 @@ class ReferenceStore:
             self._items.move_to_end(key)
             return ref
 
+    def discard(self, key: str) -> None:
+        with self._lock:
+            self._items.pop(key, None)
 
-def _count(value):
+    def clear(self) -> None:
+        with self._lock:
+            self._items.clear()
+
+
+def parse_count(value):
     if value in (None, "", "auto"):
         return "auto"
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise HttpError(400, "色卡数量无效")
     try:
         n = int(value)
     except (TypeError, ValueError):
@@ -88,6 +98,32 @@ def _palette(items) -> list[dict]:
         share = p.get("share")
         out.append({"role": role.strip()[:20], "hex": hex_, "share": share if isinstance(share, (int, float)) else 0})
     return out
+
+
+def reference_action(action: str, ref: Reference, body: dict, cfg: dict | None = None) -> dict | bytes:
+    """Browser operations shared by the local and hosted servers. Only extraction needs a model."""
+    if action == "palette":
+        return {"palette": select_palette(ref.analysis.candidates, parse_count(body.get("count")))}
+    if action == "locate":
+        hex_ = normalize_hex(body.get("hex"))
+        if not hex_:
+            raise HttpError(400, "颜色无效")
+        return {"hex": hex_, "share": round(coverage(hex_, ref.analysis.histogram), 5)}
+    if action == "extract" and cfg is not None:
+        language = body.get("language") if body.get("language") in LANGUAGES else "zh"
+        description = str(body.get("description") or "")[:1000]
+        return extract_style(ref, cfg, count=parse_count(body.get("count")), language=language, description=description)
+    if action == "card":
+        card = body.get("card") if isinstance(body.get("card"), dict) else None
+        if card:
+            card = {k: str(card.get(k) or "")[:2000] for k in CARD_FIELDS}
+        # An archived card keeps the original measurements until the thumbnail is reanalyzed.
+        stats = body.get("archivedStats")
+        keys = ("mean_l", "contrast", "mean_c", "warm_share", "cool_share")
+        if not isinstance(stats, dict) or not all(isinstance(stats.get(k), (int, float)) and 0 <= stats[k] <= 1 for k in keys):
+            stats = ref.analysis.stats
+        return png_bytes(render_card(ref.preview, _palette(body.get("palette")), card, stats))
+    raise HttpError(404, "接口不存在")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -161,35 +197,17 @@ class Handler(BaseHTTPRequestHandler):
             cfg = apply_settings(self._read_json(), load_config())
             return self._json(200, {"models": providers.list_models(cfg)})
         if route == "POST /api/analyze":
+            count = parse_count(parse_qs(url.query).get("count", ["auto"])[0])
             ref = load_reference(self._read_body(MAX_IMAGE_BYTES))
-            count = _count(parse_qs(url.query).get("count", ["auto"])[0])
             return self._json(200, {"id": self.store.add(ref), **ref.summary(count)})
-        if route == "POST /api/palette":
+        if route in ("POST /api/palette", "POST /api/locate", "POST /api/extract", "POST /api/card"):
             body = self._read_json()
             ref = self.store.get(body.get("id"))
-            return self._json(200, {"palette": select_palette(ref.analysis.candidates, _count(body.get("count")))})
-        if route == "POST /api/locate":
-            body = self._read_json()
-            ref = self.store.get(body.get("id"))
-            hex_ = normalize_hex(body.get("hex"))
-            if not hex_:
-                raise HttpError(400, "颜色无效")
-            return self._json(200, {"hex": hex_, "share": round(coverage(hex_, ref.analysis.histogram), 5)})
-        if route == "POST /api/extract":
-            body = self._read_json()
-            ref = self.store.get(body.get("id"))
-            language = body.get("language") if body.get("language") in LANGUAGES else "zh"
-            description = str(body.get("description") or "")[:1000]
-            result = extract_style(ref, load_config(), count=_count(body.get("count")), language=language, description=description)
+            action = url.path.rsplit("/", 1)[1]
+            result = reference_action(action, ref, body, load_config() if action == "extract" else None)
+            if isinstance(result, bytes):
+                return self._send(200, result, "image/png")
             return self._json(200, result)
-        if route == "POST /api/card":
-            body = self._read_json()
-            ref = self.store.get(body.get("id"))
-            card = body.get("card") if isinstance(body.get("card"), dict) else None
-            if card:
-                card = {k: str(card.get(k) or "")[:2000] for k in CARD_FIELDS}
-            png = png_bytes(render_card(ref.preview, _palette(body.get("palette")), card, ref.analysis.stats))
-            return self._send(200, png, "image/png")
         if url.path.startswith("/api/"):
             raise HttpError(404, "接口不存在")
         if self.command not in ("GET", "HEAD"):

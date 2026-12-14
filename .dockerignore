@@ -1,0 +1,14 @@
+**
+!pyproject.toml
+!README.md
+!LICENSE
+!stylecard/
+!stylecard/*.py
+!stylecard/static/
+!stylecard/static/*.html
+!stylecard/static/*.css
+!stylecard/static/*.js
+!stylecard/static/*.svg
+**/__pycache__/
+**/.env*
+**/config.json

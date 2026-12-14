@@ -1,0 +1,23 @@
+services:
+  stylecard:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    ports:
+      - "127.0.0.1:${STYLECARD_PORT:-8000}:8000"
+    environment:
+      STYLECARD_WEB_PASSWORD: "${STYLECARD_WEB_PASSWORD:?Set a private web password in .env}"
+      STYLECARD_API_TOKEN: "${STYLECARD_API_TOKEN:?Set a separate API token in .env}"
+      STYLECARD_PUBLIC_URL: "${STYLECARD_PUBLIC_URL:-}"
+      STYLECARD_PROVIDER: "${STYLECARD_PROVIDER:-openai}"
+      STYLECARD_BASE_URL: "${STYLECARD_BASE_URL:-}"
+      STYLECARD_MODEL: "${STYLECARD_MODEL:-}"
+      STYLECARD_API_KEY: "${STYLECARD_API_KEY:-}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

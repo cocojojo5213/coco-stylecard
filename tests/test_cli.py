@@ -50,6 +50,29 @@ class CliTest(unittest.TestCase):
         self.assertIn("色卡：主色", out)
         self.assertEqual(sorted(p.name for p in out_dir.iterdir()), ["a.palette.png", "b.palette.png"])
 
+    def test_palette_batch_continues_after_damaged_image(self):
+        (self.dir / "0.png").write_bytes(b"broken")
+        code, out, err = run("palette", str(self.dir), "--json")
+        self.assertEqual(code, 1)
+        self.assertIn("0.png", err)
+        self.assertEqual([Path(item["file"]).name for item in json.loads(out)], ["a.png", "b.png"])
+
+    def test_card_without_dir_keeps_both_inputs_with_same_stem(self):
+        Image.new("RGB", (20, 20), "green").save(self.dir / "a.jpg")
+        code, _, err = run("palette", str(self.dir / "a.jpg"), str(self.dir / "a.png"), "--card")
+        self.assertEqual(code, 0, err)
+        outputs = sorted(self.dir.glob("*.palette.png"))
+        self.assertEqual(len(outputs), 2)
+        self.assertNotEqual(outputs[0].read_bytes(), outputs[1].read_bytes())
+
+    def test_invalid_config_is_a_usage_error(self):
+        for flag, value in (("--base-url", "example.invalid"), ("--temperature", "5")):
+            with self.subTest(flag=flag):
+                code, _, err = run("config", flag, value)
+                self.assertEqual(code, 2)
+                self.assertTrue(err.strip())
+                self.assertFalse((self.dir / "config.json").exists())
+
     def test_config_and_extract_without_model(self):
         code, out, _ = run("config", "--provider", "gemini", "--api-key", "abcdefghijklmnop")
         self.assertEqual(code, 0)

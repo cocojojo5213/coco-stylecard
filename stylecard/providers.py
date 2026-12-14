@@ -90,9 +90,14 @@ def _http(url: str, headers: dict, body: dict | None = None, timeout: float = 18
                 raise ProviderError("模型响应超时，请稍后重试或换一个更快的模型", 504) from None
             raise ProviderError(f"无法连接模型接口（{reason}），请检查 Base URL、网络或代理设置") from None
     try:
-        return json.loads(text)
+        result = json.loads(text)
     except ValueError:
         raise ProviderError(f"模型接口返回的不是 JSON：{text[:200]}") from None
+    if not isinstance(result, dict):
+        raise ProviderError("模型接口返回的 JSON 格式不正确，请检查接口类型和 Base URL")
+    if result.get("error"):
+        raise ProviderError(f"模型接口返回错误：{_upstream_message(text)}")
+    return result
 
 
 def _strip(url: str, *suffixes: str) -> str:
@@ -222,7 +227,10 @@ def chat(cfg: dict, request: dict, timeout: float = 180) -> str:
         if err.upstream_status != 400 or fallback is None or "temperature" not in str(err).lower():
             raise
         data = _http(url, headers, fallback, timeout)
-    text = read(data)
+    try:
+        text = read(data)
+    except (AttributeError, TypeError, KeyError, IndexError):
+        raise ProviderError("无法读取模型回复，请检查接口类型和模型名称") from None
     if not text.strip():
         raise ProviderError("模型没有返回内容")
     return text
@@ -233,16 +241,23 @@ def list_models(cfg: dict, timeout: float = 30) -> list[str]:
     if provider == "anthropic":
         root = _strip(cfg.get("baseUrl") or DEFAULT_BASE_URLS["anthropic"], "/messages", "/v1")
         data = _http(f"{root}/v1/models?limit=1000", {"x-api-key": cfg.get("apiKey", ""), "anthropic-version": "2023-06-01"}, timeout=timeout)
-        names = [m.get("id") for m in data.get("data") or []]
     elif provider == "gemini":
         data = _http(f"{_gemini_root(cfg)}/models?pageSize=1000", {"x-goog-api-key": cfg.get("apiKey", "")}, timeout=timeout)
-        names = [
-            m.get("name", "").removeprefix("models/")
-            for m in data.get("models") or []
-            if "generateContent" in (m.get("supportedGenerationMethods") or [])
-        ]
     else:
         auth = f"Bearer {cfg['apiKey']}" if cfg.get("apiKey") else ""
         data = _http(f"{_openai_root(cfg)}/models", {"authorization": auth}, timeout=timeout)
-        names = [m.get("id") for m in data.get("data") or []]
-    return sorted({n for n in names if n})
+    items = data.get("models" if provider == "gemini" else "data")
+    if not isinstance(items, list):
+        raise ProviderError("未找到模型列表，请检查接口类型和 Base URL，或手动填写模型名")
+    names = set()
+    for item in items:
+        if provider == "gemini":
+            if not isinstance(item, dict) or "generateContent" not in (item.get("supportedGenerationMethods") or []):
+                continue
+            name = item.get("name")
+        else:
+            name = item.get("id") if isinstance(item, dict) else item
+        if isinstance(name, str) and name.strip():
+            name = name.strip()
+            names.add(name.removeprefix("models/") if provider == "gemini" else name)
+    return sorted(names)

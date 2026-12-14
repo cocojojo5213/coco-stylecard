@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>登录 · StyleCard</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="login-page">
+    <main class="login-panel">
+      <img class="login-art" alt="" src="login-art.svg" width="440" height="500" />
+      <form id="loginForm" class="login-form" method="post">
+        <div class="brand">
+          <img src="favicon.svg" width="28" height="28" alt="" />
+          <span class="brand-name">StyleCard</span>
+        </div>
+        <h1>私人工作台</h1>
+        <p class="muted">登录后，从参考图提取色卡与风格。</p>
+        <label for="password">访问密码</label>
+        <div class="row">
+          <input id="password" type="password" autocomplete="current-password" placeholder="输入工作台密码" required />
+          <button type="button" class="subtle-btn" id="revealPassword">显示</button>
+        </div>
+        <p class="login-error" role="alert" id="loginError" hidden></p>
+        <button class="primary" type="submit">进入工作台</button>
+      </form>
+    </main>
+    <script type="module" src="login.js"></script>
+  </body>
+</html>

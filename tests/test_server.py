@@ -8,6 +8,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -33,6 +34,7 @@ class Upstream(BaseHTTPRequestHandler):
 
     calls: list = []
     replies: list = []  # queued reply texts; defaults to GOOD
+    model_lists: list = []
 
     def log_message(self, *args):
         pass
@@ -47,6 +49,8 @@ class Upstream(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.calls.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}})
+        if self.model_lists:
+            return self._send(*self.model_lists.pop(0))
         if self.headers.get("Authorization") == "Bearer bad":
             return self._send(401, {"error": {"message": "Invalid API key"}})
         if self.path == "/v1/models":
@@ -203,6 +207,18 @@ class ServerTest(unittest.TestCase):
         self.assertIn("【候选色】", text_part["text"])
         self.assertIn("【图片描述】\n海报", text_part["text"])
 
+    def test_card_reserves_space_for_explicit_prompt_lines(self):
+        data = self.analyze()
+
+        def height(prefix):
+            body = {"id": data["id"], "palette": data["palette"], "card": {"prefix": prefix}}
+            status, _, png = self.request("POST", "/api/card", body)
+            self.assertEqual(status, 200)
+            with Image.open(io.BytesIO(png)) as image:
+                return image.height
+
+        self.assertGreater(height("flat shapes\nsoft edges"), height("flat shapes, soft edges"))
+
     def test_temperature_fallback_and_repair_retry(self):
         self.use_openai()
         image_id = self.analyze()["id"]
@@ -272,6 +288,34 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status, 401)
         self.assertIn("Invalid API key", data["error"])
         self.save(apiKey=KEY)
+
+    def test_models_validate_success_responses_and_support_string_ids(self):
+        self.use_openai()
+        self.addCleanup(Upstream.model_lists.clear)
+        for body in ({"error": {"message": "model unavailable"}}, [], {"data": "not a list"}):
+            with self.subTest(body=body):
+                Upstream.model_lists.append((200, body))
+                status, _, result = self.request("POST", "/api/models", {})
+                self.assertEqual(status, 502)
+                self.assertIn("error", result)
+        Upstream.model_lists.append((200, {"data": ["vision-b", {"id": "vision-a"}, "vision-b"]}))
+        status, _, result = self.request("POST", "/api/models", {})
+        self.assertEqual((status, result["models"]), (200, ["vision-a", "vision-b"]))
+
+    @patch("stylecard.providers.RETRY_DELAY", 0)
+    def test_transient_provider_error_retries_only_once(self):
+        self.use_openai()
+        self.addCleanup(Upstream.model_lists.clear)
+        for code in (502, 503, 504):
+            with self.subTest(code=code):
+                Upstream.calls.clear()
+                Upstream.model_lists.append((code, {"error": "temporarily unavailable"}))
+                self.assertEqual(self.request("POST", "/api/models", {})[0], 200)
+                self.assertEqual(len(Upstream.calls), 2)
+        Upstream.calls.clear()
+        Upstream.model_lists.extend([(503, {"error": "temporarily unavailable"})] * 2)
+        self.assertEqual(self.request("POST", "/api/models", {})[0], 502)
+        self.assertEqual(len(Upstream.calls), 2)
 
 
 if __name__ == "__main__":

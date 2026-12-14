@@ -53,10 +53,17 @@ def _print_labels(stats: dict) -> None:
     print(f"  明度{label['brightness']} · {label['contrast']} · {label['saturation']} · {label['temperature']}")
 
 
-def _out_path(out: Path | None, image: Path, suffix: str) -> Path:
-    folder = out or image.parent
+def _output_base(out: Path | bool, image: Path, used: set[Path]) -> Path:
+    """An output flag without DIR writes next to the source. Never reuse a name within a batch."""
+    folder = out if isinstance(out, Path) else image.parent
     folder.mkdir(parents=True, exist_ok=True)
-    return folder / f"{image.stem}{suffix}"
+    base = folder / image.stem
+    n = 2
+    while base in used:
+        base = folder / f"{image.stem}-{n}"
+        n += 1
+    used.add(base)
+    return base
 
 
 def cmd_serve(args) -> int:
@@ -68,13 +75,19 @@ def cmd_serve(args) -> int:
 
 def cmd_palette(args) -> int:
     color = _use_color() and not args.json
-    results = []
+    results, failed = [], 0
+    used: set[Path] = set()
     for path in find_images(args.paths, args.recursive):
-        ref = load_reference(path)
-        summary = ref.summary(args.count)
-        if args.card is not None:
-            target = _out_path(args.card, path, ".palette.png")
-            render_card(ref.preview, summary["palette"], None, ref.analysis.stats).save(target)
+        try:
+            ref = load_reference(path)
+            summary = ref.summary(args.count)
+            if args.card is not None:
+                base = _output_base(args.card, path, used)
+                render_card(ref.preview, summary["palette"], None, ref.analysis.stats).save(f"{base}.palette.png")
+        except (ValueError, OSError) as err:
+            failed += 1
+            print(f"{path}  失败：{err}", file=sys.stderr)
+            continue
         if args.json:
             results.append({"file": str(path), **summary})
             continue
@@ -84,7 +97,7 @@ def cmd_palette(args) -> int:
         print(f"  {format_prompt(None, summary['palette'])}\n")
     if args.json:
         print(json.dumps(results if len(results) != 1 else results[0], ensure_ascii=False, indent=2))
-    return 0
+    return 1 if failed else 0
 
 
 def cmd_extract(args) -> int:
@@ -94,6 +107,7 @@ def cmd_extract(args) -> int:
         return 2
     color = _use_color() and not args.json
     results, failed = [], 0
+    used: set[Path] = set()
     images = find_images(args.paths, args.recursive)
     for i, path in enumerate(images, 1):
         if not args.json:
@@ -101,15 +115,16 @@ def cmd_extract(args) -> int:
         try:
             ref = load_reference(path)
             result = extract_style(ref, cfg, count=args.count, language=args.lang, description=args.describe or "")
-        except (ValueError, providers.ProviderError) as err:
+            card, palette = result["card"], result["palette"]
+            doc = card_document(card, palette)
+            if args.out is not None:
+                base = _output_base(args.out, path, used)
+                Path(f"{base}.stylecard.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", "utf-8")
+                render_card(ref.preview, palette, card, ref.analysis.stats).save(f"{base}.stylecard.png")
+        except (ValueError, OSError, providers.ProviderError) as err:
             failed += 1
-            print(f"  失败：{err}", file=sys.stderr)
+            print(f"{path}  失败：{err}", file=sys.stderr)
             continue
-        card, palette = result["card"], result["palette"]
-        doc = card_document(card, palette)
-        if args.out is not None:
-            _out_path(args.out, path, ".stylecard.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", "utf-8")
-            render_card(ref.preview, palette, card, ref.analysis.stats).save(_out_path(args.out, path, ".stylecard.png"))
         if args.json:
             results.append({"file": str(path), **doc})
             continue
@@ -168,7 +183,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("palette", help="measure palettes locally (no model, no network)")
     add_inputs(p)
-    p.add_argument("--card", type=Path, nargs="?", const=Path("."), metavar="DIR",
+    p.add_argument("--card", type=Path, nargs="?", const=True, metavar="DIR",
                    help="also save a palette card PNG (next to each image, or into DIR)")
     p.add_argument("--json", action="store_true", help="print JSON")
     p.set_defaults(func=cmd_palette)
@@ -177,7 +192,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_inputs(p)
     p.add_argument("-l", "--lang", choices=LANGUAGES, default="zh", help="output language (default zh)")
     p.add_argument("-d", "--describe", help="optional description of the image to guide the analysis")
-    p.add_argument("-o", "--out", type=Path, nargs="?", const=Path("."), metavar="DIR",
+    p.add_argument("-o", "--out", type=Path, nargs="?", const=True, metavar="DIR",
                    help="save <name>.stylecard.json and .png (next to each image, or into DIR)")
     p.add_argument("--json", action="store_true", help="print JSON")
     p.set_defaults(func=cmd_extract)
@@ -202,7 +217,7 @@ def main(argv=None) -> int:
         args = build_parser().parse_args(["serve", "--open"])
     try:
         return args.func(args)
-    except FileNotFoundError as err:
+    except (OSError, ValueError) as err:
         print(err, file=sys.stderr)
         return 2
     except KeyboardInterrupt:

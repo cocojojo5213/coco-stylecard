@@ -12,18 +12,20 @@
       <div class="brand">
         <img src="favicon.svg" alt="" width="28" height="28" />
         <span class="brand-name">StyleCard</span>
-        <span class="brand-sub">风格卡 · 色卡提取</span>
+        <span id="brandSub" class="brand-sub">风格卡 · 色卡提取</span>
       </div>
       <div class="top-actions">
-        <button id="modelChip" class="chip warn" type="button" title="点击打开模型设置">
+        <button id="modelChip" class="chip warn" type="button" title="点击打开模型设置" disabled>
           <span class="chip-dot" aria-hidden="true"></span>
-          <span id="modelChipText">未配置模型</span>
+          <span id="modelChipText">连接中…</span>
         </button>
         <button id="historyBtn" class="ghost" type="button">
-          <span>历史记录</span>
+          <span>历史<span class="history-suffix">记录</span></span>
           <span id="historyCount" class="count-pill" hidden>0</span>
         </button>
-        <button id="settingsBtn" class="ghost" type="button">设置</button>
+        <button id="settingsBtn" class="ghost" type="button" hidden>设置</button>
+        <button id="apiGuideBtn" class="ghost" type="button" hidden>API</button>
+        <button id="logoutBtn" class="ghost" type="button" hidden>退出</button>
       </div>
     </header>
 
@@ -37,7 +39,7 @@
               <path d="M9 35l10-10 7 7 5-5 8 8" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" />
             </svg>
             <p class="dz-title">拖入图片、点击选择，或按 Ctrl+V 粘贴</p>
-            <p class="muted">取色和测量都在本机完成。只有点「提取风格」时，图片才会发给你配置的模型。</p>
+            <p id="privacyNote" class="muted">只有点「提取风格」时，图片才会发给你配置的模型。</p>
           </div>
           <figure class="dz-preview" hidden>
             <img id="preview" alt="参考图预览" draggable="false" />
@@ -54,7 +56,9 @@
         <div class="options">
           <label>色卡数量
             <select id="countSelect">
-              <option value="auto">自动（3–7 色）</option>
+              <option value="auto">自动（最多 7 色）</option>
+              <option value="1">1 色</option>
+              <option value="2">2 色</option>
               <option value="3">3 色</option>
               <option value="4">4 色</option>
               <option value="5">5 色</option>
@@ -95,10 +99,8 @@
               <h2>色卡</h2>
               <span id="paletteSource" class="badge">像素实测</span>
               <span class="spacer"></span>
-              <button id="addColorBtn" class="ghost small" type="button">
-                + 添加颜色
-                <input id="addColorInput" type="color" value="#4a6fa5" tabindex="-1" aria-label="选择要添加的颜色" />
-              </button>
+              <button id="addColorBtn" class="ghost small" type="button">+ 添加颜色</button>
+              <input id="addColorInput" type="color" value="#4a6fa5" aria-label="选择要添加的颜色" hidden />
               <button id="resetPaletteBtn" class="ghost small" type="button">恢复自动色卡</button>
             </div>
             <ul id="palette" class="palette"></ul>
@@ -111,7 +113,7 @@
           <section class="block">
             <div class="block-head">
               <h2>画面测量</h2>
-              <span class="muted small-text">由全图像素统计得出</span>
+              <span class="muted small-text">根据原图像素采样估算</span>
             </div>
             <div id="stats" class="stats"></div>
             <div class="bar-label muted">色彩面积分布</div>
@@ -170,10 +172,10 @@
       </section>
     </main>
 
-    <dialog id="settingsDialog" class="dialog">
+    <dialog id="settingsDialog" class="dialog" aria-labelledby="settingsTitle">
       <form id="settingsForm" class="dialog-shell" method="dialog">
         <div class="dialog-head">
-          <h2>模型设置</h2>
+          <h2 id="settingsTitle">模型设置</h2>
           <button type="button" id="closeSettingsIconBtn" class="icon-btn" aria-label="关闭">×</button>
         </div>
         <div class="dialog-body">
@@ -231,10 +233,40 @@
       </form>
     </dialog>
 
-    <dialog id="historyDialog" class="dialog wide-dialog">
+    <dialog id="apiGuide" class="dialog" aria-labelledby="apiTitle">
       <div class="dialog-shell">
         <div class="dialog-head">
-          <h2>历史记录</h2>
+          <h2 id="apiTitle">调用 StyleCard API</h2>
+          <button type="button" id="closeApiBtn" class="icon-btn" aria-label="关闭">×</button>
+        </div>
+        <div class="dialog-body api-guide-body">
+          <p class="intro-text">在调用端设置 <code>STYLECARD_API_TOKEN</code>，使用服务器配置的独立令牌，不是登录密码或模型 Key。</p>
+          <label class="field">接口
+            <select id="apiMethod">
+              <option value="palette">POST /v1/palette · 仅取色</option>
+              <option value="extract">POST /v1/extract · 调用模型提取风格</option>
+            </select>
+          </label>
+          <pre class="prompt-out" id="apiExample"></pre>
+          <p class="muted small-text">直接发送图片二进制，最多 20 MiB、2400 万像素。示例使用 Bash 和当前目录下的 reference.jpg。</p>
+          <dl class="api-params">
+            <dt>count</dt><dd>auto 或 1–8，候选色不足时不凑数</dd>
+            <dt>language</dt><dd>zh / en / bilingual</dd>
+            <dt>format</dt><dd>json / png</dd>
+            <dt>description</dt><dd>图片描述，仅用于风格提取</dd>
+          </dl>
+        </div>
+        <div class="dialog-foot">
+          <a href="/openapi.json" download="stylecard.openapi.json">OpenAPI JSON</a>
+          <button id="copyApiBtn" class="primary" type="button">复制示例</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="historyDialog" class="dialog wide-dialog" aria-labelledby="historyTitle">
+      <div class="dialog-shell">
+        <div class="dialog-head">
+          <h2 id="historyTitle">历史记录</h2>
           <span class="spacer"></span>
           <button id="clearHistoryBtn" class="ghost small" type="button">清空</button>
           <button id="closeHistoryBtn" class="icon-btn" type="button" aria-label="关闭">×</button>

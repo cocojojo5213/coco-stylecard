@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="500" viewBox="0 0 440 500">
+  <defs>
+    <pattern id="grain" width="4" height="4" patternUnits="userSpaceOnUse">
+      <path d="M0 0h1v1H0zM2 2h1v1H2z" fill="#183948" opacity=".14"/>
+    </pattern>
+    <pattern id="waves" width="104" height="24" patternUnits="userSpaceOnUse">
+      <path d="M0 10h34m24 6h38M-5 21h9m35-16h15" stroke="#f4e7c7" stroke-width="1.2" opacity=".66"/>
+    </pattern>
+    <clipPath id="scene"><rect width="440" height="452"/></clipPath>
+  </defs>
+  <g clip-path="url(#scene)">
+    <path fill="#f4e7c7" d="M0 0h440v452H0z"/>
+    <circle cx="289" cy="163" r="78" fill="#de7041"/>
+    <path d="M211 159h116m-99 10h156m-180 27h53m-20 10h120" fill="none" stroke="#f4e7c7" stroke-width="2"/>
+    <path d="M0 139l57 23 39-15 59 33 31-9 75 48 53-13 37-28 89-18v121H0z" fill="#adc5b8"/>
+    <path d="M0 100l44 5 51 54 16 28 22-1 14 13 43 14 55 40 84-11 111-66v154H0z" fill="#568486"/>
+    <path fill="#183948" d="M0 176l53 32 42 14 68 42H0zm440 9-32 10-22 23-65 24-18 22h137z"/>
+    <path fill="#adc5b8" d="M0 262h440v190H0z"/>
+    <path fill="#f4e7c7" d="M237 262h108l-25 11-77 9 71 8-26 8 22 12-94 4 49-13-75-6 52-10-40-4 56-11z"/>
+    <path fill="#de7041" d="M255 265h71l-98 15h51l-12 5-43-2 36-10z"/>
+    <path fill="#568486" d="M0 272l135 3-41 7 91 16-28 8 81 18-45 7 117 21 130 20v80H0zm440-10-83 24 14 6-36 17 105 7z"/>
+    <path fill="url(#waves)" d="M0 262h440v190H0z"/>
+    <path fill="#183948" d="M0 319l87 29 39 21 39-8 39 29 68 15 23 25 145-34v56H0z"/>
+    <path d="M69 85q13-5 21 5 3-13 21-17M130 111q9-5 18 2 4-9 16-10" fill="none" stroke="#183948" stroke-width="2.5"/>
+    <path fill="url(#grain)" d="M0 0h440v452H0z"/>
+  </g>
+  <path fill="#183948" d="M0 452h88v48H0z"/>
+  <path fill="#568486" d="M88 452h88v48H88z"/>
+  <path fill="#adc5b8" d="M176 452h88v48h-88z"/>
+  <path fill="#f4e7c7" d="M264 452h88v48h-88z"/>
+  <path fill="#de7041" d="M352 452h88v48h-88z"/>
+</svg>

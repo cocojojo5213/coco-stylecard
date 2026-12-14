@@ -1,5 +1,8 @@
 import unittest
 
+import numpy as np
+from PIL import Image
+
 from stylecard.color import (
     analyze,
     coverage,
@@ -13,6 +16,8 @@ from stylecard.color import (
     rgb_to_oklab,
     select_palette,
 )
+from stylecard.extract import load_reference
+from stylecard.imaging import png_bytes
 
 from .helpers import BEIGE, BLUE, NAVY, ORANGE, make_pixels, scene
 
@@ -45,6 +50,36 @@ class ColorScienceTest(unittest.TestCase):
 
 
 class PaletteTest(unittest.TestCase):
+    def test_fine_stripes_remain_black_and_white(self):
+        pixels = np.zeros((720, 720), dtype=np.uint8)
+        pixels[:, 1::2] = 255
+        ref = load_reference(png_bytes(Image.fromarray(pixels)))
+        palette = ref.summary()["palette"]
+        self.assertEqual({p["hex"] for p in palette}, {"#000000", "#FFFFFF"})
+        for p in palette:
+            self.assertAlmostEqual(p["share"], 0.5, delta=0.01)
+
+    def test_swatches_and_histogram_matches_are_observed_pixels(self):
+        colors = {"#182A44", "#1E2A44"}
+        analysis = analyze(make_pixels([("#182A44", 100), ("#1E2A44", 100)], noise=0))
+        self.assertEqual(len(analysis.candidates), 1)
+        self.assertIn(analysis.candidates[0].hex, colors)
+        self.assertIn(locate_color("#1B2A44", analysis.histogram).hex, colors)
+
+    def test_thin_line_on_transparency_survives_sampling(self):
+        image = Image.new("RGBA", (1800, 100))
+        image.paste((245, 0, 91, 255), (0, 48, 1800, 49))
+        ref = load_reference(png_bytes(image))
+        self.assertEqual([(s.hex, s.share) for s in ref.analysis.candidates], [("#F5005B", 1.0)])
+
+    def test_transparent_rgb_key_is_ignored_and_composited_in_preview(self):
+        image = Image.new("RGB", (100, 100), "#FF00FF")
+        image.paste("#123456", (0, 0, 50, 100))
+        image.info["transparency"] = (255, 0, 255)
+        ref = load_reference(png_bytes(image))
+        self.assertEqual([s.hex for s in ref.analysis.candidates], ["#123456"])
+        self.assertEqual(ref.preview.getpixel((70, 70)), (255, 255, 255))
+
     def test_candidates_reproduce_real_colors_and_areas(self):
         candidates = analyze(scene()).candidates
         for hex_, share in ((NAVY, 0.6), (BEIGE, 0.3), (BLUE, 0.09), (ORANGE, 0.01)):
@@ -86,8 +121,6 @@ class PaletteTest(unittest.TestCase):
         self.assertEqual(label["temperature"], "近中性")
 
     def test_transparent_pixels_are_ignored(self):
-        import numpy as np
-
         opaque = make_pixels([(NAVY, 3000)])
         clear = make_pixels([("#FF00FF", 3000)], alpha=0)
         analysis = analyze(np.vstack([opaque, clear]))

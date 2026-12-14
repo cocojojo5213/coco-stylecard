@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 
 MERGE_DE = 0.04
-DISTINCT_STEPS = (0.08, 0.06, 0.045, 0.03)
+DISTINCT_STEPS = (0.08, 0.06, 0.045, 0.03, 0.0)
 MAX_CANDIDATES = 14
 ROLE_RANK = {"主色": 0, "辅助色": 1, "暗部": 2, "高光": 3, "点缀色": 4}
 
@@ -145,11 +145,17 @@ class Swatch:
 
 @dataclass
 class Histogram:
-    """15-bit color histogram: mean OKLab color and pixel count per occupied bin."""
+    """Per occupied 15-bit bin: a mean for clustering and a real sample for display."""
 
     lab: np.ndarray
     count: np.ndarray
     total: int
+    sample_lab: np.ndarray
+
+    def swatch(self, center: np.ndarray, members: np.ndarray, share: float) -> Swatch:
+        samples = self.sample_lab[members]
+        nearest = np.linalg.norm(samples - center, axis=1).argmin()
+        return Swatch.from_lab(samples[nearest], share)
 
 
 @dataclass
@@ -172,8 +178,13 @@ def build_histogram(rgba, alpha_threshold: int = 128) -> Histogram:
     count = np.bincount(key, minlength=32768)
     sums = np.stack([np.bincount(key, weights=rgb[:, i], minlength=32768) for i in range(3)], axis=1)
     used = count > 0
-    mean = sums[used] / count[used, None]
-    return Histogram(rgb_to_oklab(mean), count[used].astype(np.float64), int(len(rgb)))
+    mean = sums / np.maximum(count[:, None], 1)
+    # Keep the observed pixel closest to each bin's mean, not the interpolated mean itself.
+    error = ((rgb - mean[key]) ** 2).sum(axis=1)
+    order = np.lexsort((error, key))
+    starts = (np.cumsum(count) - count)[used]
+    samples = rgb[order[starts]]
+    return Histogram(rgb_to_oklab(mean[used]), count[used].astype(np.float64), len(rgb), rgb_to_oklab(samples))
 
 
 def kmeans(points: np.ndarray, weights: np.ndarray, k: int, seed: int = 7, max_iter: int = 40):
@@ -310,16 +321,18 @@ def analyze(rgba, k: int = 18, seed: int = 7) -> Analysis:
     """Histogram -> k-means -> merge -> candidate swatches (C1..Cn by area) + measurements."""
     hist = build_histogram(rgba)
     centers, counts = kmeans(hist.lab, hist.count, k, seed=seed)
-    labs, ws = merge_clusters(centers, counts)
+    labs, _ = merge_clusters(centers, counts)
     assign = np.linalg.norm(hist.lab[:, None, :] - np.array(labs)[None], axis=2).argmin(axis=1)
     clusters = []
-    for j, (lab, w) in enumerate(zip(labs, ws)):
-        share = w / hist.total
+    for j, lab in enumerate(labs):
+        members = assign == j
+        share = float(hist.count[members].sum()) / hist.total
+        if share < 0.002:
+            continue
         if share < 0.03 and math.hypot(lab[1], lab[2]) >= 0.03:
-            members = assign == j
             lab = _vivid_core(hist.lab[members], hist.count[members])
-        clusters.append(Swatch.from_lab(lab, share))
-    clusters = sorted((c for c in clusters if c.share >= 0.002), key=lambda c: -c.share)
+        clusters.append(hist.swatch(lab, members, share))
+    clusters.sort(key=lambda c: -c.share)
     if len(clusters) > MAX_CANDIDATES:
         head = clusters[: MAX_CANDIDATES - 2]
         dominant = _dominant_hue(clusters)
@@ -454,8 +467,7 @@ def _target_lab(target) -> np.ndarray | None:
 
 
 def locate_color(target, hist: Histogram, radius: float = 0.05, min_share: float = 0.002) -> Swatch | None:
-    """The real image color around `target` (hex or OKLab): the count-weighted mean of histogram
-    bins within `radius`. Returns None when that color covers less than `min_share` of the image."""
+    """Select a real sample near the weighted mean of bins around `target` (hex or OKLab)."""
     t = _target_lab(target)
     if t is None:
         return None
@@ -464,7 +476,7 @@ def locate_color(target, hist: Histogram, radius: float = 0.05, min_share: float
     if not w or w / hist.total < min_share:
         return None
     lab = (hist.lab[near] * hist.count[near, None]).sum(axis=0) / w
-    return Swatch.from_lab(lab, w / hist.total)
+    return hist.swatch(lab, near, w / hist.total)
 
 
 def coverage(target, hist: Histogram, radius: float = 0.05) -> float:

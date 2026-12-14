@@ -2,7 +2,6 @@
 const $ = (id) => document.getElementById(id);
 const HISTORY_KEY = 'stylecard.history.v1';
 const HISTORY_MAX = 30;
-const SAMPLE_MAX = 1536;
 const PROVIDER_LABELS = { openai: 'OpenAI 兼容', anthropic: 'Anthropic', gemini: 'Gemini' };
 const BASE_URL_HINTS = {
   openai: '填服务商给的 API 地址（通常以 /v1 结尾；只填域名时会自动补上 /v1，留空用 OpenAI 官方）。',
@@ -52,9 +51,8 @@ const state = {
   height: 0,
   previewUrl: '',
   sample: null,
-  candidates: [],
-  stats: null,
-  labels: null,
+  analysis: null,
+  snapshot: null,
   palette: [],
   source: 'auto',
   card: null,
@@ -66,7 +64,11 @@ const state = {
   pendingClearKey: false,
 };
 
-let loadSeq = 0;
+let imageController = new AbortController();
+let loading = false;
+let resetSeq = 0;
+let exporting = false;
+let modelRequest = null;
 let dragIndex = -1;
 let clearConfirmTimer = 0;
 
@@ -134,6 +136,7 @@ async function api(path, { method = 'GET', json, body, headers = {}, signal } = 
   const type = res.headers.get('content-type') || '';
   if (!res.ok) {
     const data = type.includes('json') ? await res.json().catch(() => ({})) : {};
+    if (data.loginRequired) location.replace('/login');
     const err = new Error(data.error || `请求失败（${res.status}）`);
     err.status = res.status;
     throw err;
@@ -141,21 +144,35 @@ async function api(path, { method = 'GET', json, body, headers = {}, signal } = 
   return type.includes('json') ? res.json() : res.blob();
 }
 
-/** Re-uploads `state.file` transparently if the server lost the in-memory image id (404). */
-async function callWithImage(fn) {
+function analyzeFile(file, signal) {
+  const count = encodeURIComponent($('countSelect').value);
+  return api(`/api/analyze?count=${count}`, {
+    method: 'POST',
+    body: file,
+    headers: { 'content-type': file.type || 'application/octet-stream' },
+    signal,
+  });
+}
+
+// All work for an image, including a retry after server eviction, ends when the image changes.
+async function callWithImage(path, data, signal = imageController.signal) {
+  const { id, file } = state;
+  const post = (id) => api(path, { method: 'POST', json: { id, ...data }, signal });
+  let result;
   try {
-    return await fn(state.id);
+    result = await post(id);
   } catch (err) {
-    if (err.status !== 404 || !state.file) throw err;
-    const count = $('countSelect').value;
-    const refreshed = await api(`/api/analyze?count=${encodeURIComponent(count)}`, {
-      method: 'POST',
-      body: state.file,
-      headers: { 'content-type': state.file.type || 'application/octet-stream' },
-    });
-    state.id = refreshed.id;
-    return fn(state.id);
+    if (err.status !== 404 || !file) throw err;
+    signal.throwIfAborted();
+    if (id === state.id) {
+      const refreshed = await analyzeFile(file, signal);
+      signal.throwIfAborted();
+      if (id === state.id) state.id = refreshed.id;
+    }
+    result = await post(state.id);
   }
+  signal.throwIfAborted();
+  return result;
 }
 
 async function copy(text, label = '已复制') {
@@ -167,8 +184,13 @@ async function copy(text, label = '已复制') {
     area.value = text;
     document.body.append(area);
     area.select();
-    document.execCommand('copy');
-    area.remove();
+    try {
+      if (!document.execCommand('copy')) return toast('复制失败，请检查剪贴板权限');
+    } catch {
+      return toast('复制失败，请检查剪贴板权限');
+    } finally {
+      area.remove();
+    }
   }
   toast(label);
 }
@@ -197,6 +219,7 @@ function isLocalUrl(url) {
 
 function modelReady() {
   const s = state.settings;
+  if (s?.hosted) return s.modelReady;
   return Boolean(s?.model && (s.hasKey || isLocalUrl(s.baseUrl)));
 }
 
@@ -210,8 +233,8 @@ function fitTextarea(area) {
 function englishRole(role) {
   const r = (role || '').trim();
   if (/^[\x20-\x7e]+$/.test(r)) return r;
-  const numbered = /^(辅助色|取色)\s*(\d+)$/.exec(r);
-  if (numbered) return `${numbered[1] === '辅助色' ? 'secondary' : 'sampled'} ${numbered[2]}`;
+  const numbered = /^(辅助色|取色|自定义)\s*(\d+)$/.exec(r);
+  if (numbered) return `${ROLE_EN[numbered[1]]} ${numbered[2]}`;
   const head = r.split(/[·・/：:\s]+/, 1)[0];
   return ROLE_EN[r] || ROLE_EN[head] || '';
 }
@@ -232,9 +255,13 @@ function paletteLine(palette, lang) {
   return '色卡：' + palette.map((p) => `${p.role} ${p.hex}`).join('、');
 }
 
-function promptText(lang = state.lang) {
-  const prefix = (lang === 'en' ? state.card?.prefixEn || state.card?.prefix : state.card?.prefix)?.trim();
-  return [prefix, paletteLine(state.palette, lang)].filter(Boolean).join('\n');
+function promptPrefix() {
+  const english = state.lang === 'en' && state.card?.prefixEn?.trim();
+  return english || state.card?.prefix?.trim() || '';
+}
+
+function promptText() {
+  return [promptPrefix(), paletteLine(state.palette, state.lang)].filter(Boolean).join('\n');
 }
 
 function cardDocument() {
@@ -268,6 +295,7 @@ function renderAll() {
 }
 
 function renderPalette() {
+  dragIndex = -1;
   const [text, kind] = SOURCE_BADGES[state.source];
   const badge = $('paletteSource');
   badge.textContent = text;
@@ -281,7 +309,6 @@ function renderPalette() {
   }
   list.replaceChildren(
     ...state.palette.map((p, index) => {
-      const dark = lightness(p.hex) > 0.45;
       const shareSpan = el('span', { class: 'sw-share' }, pct(p.share || 0));
       const hexBtn = el(
         'button',
@@ -295,7 +322,8 @@ function renderPalette() {
           type: 'button',
           draggable: 'true',
           title: `点击复制 ${p.hex} · 按住拖动可调整顺序`,
-          style: { background: p.hex, color: dark ? 'rgba(0,0,0,.68)' : 'rgba(255,255,255,.92)' },
+          'aria-label': `复制 ${p.hex}，占比 ${pct(p.share) || '未测得'}`,
+          style: { background: p.hex, color: lightness(p.hex) > 0.18 ? '#101214' : '#fff' },
           onclick: () => copy(p.hex, `已复制 ${p.hex}`),
           ondragstart: (e) => {
             dragIndex = index;
@@ -318,16 +346,12 @@ function renderPalette() {
         'aria-label': `修改 ${p.role} 的颜色`,
         oninput: (e) => {
           const hex = e.target.value.toUpperCase();
-          p.hex = hex;
-          p.id = '';
-          const isLight = lightness(hex) > 0.45;
           colorBtn.style.background = hex;
-          colorBtn.style.color = isLight ? 'rgba(0,0,0,.68)' : 'rgba(255,255,255,.92)';
+          colorBtn.style.color = lightness(hex) > 0.18 ? '#101214' : '#fff';
           hexBtn.textContent = hex;
-          markEdited(false);
-          renderCandidates();
+          shareSpan.textContent = hex === p.hex ? pct(p.share) : '';
         },
-        onchange: (e) => recolor(index, e.target.value.toUpperCase()),
+        onchange: (e) => recolor(p, e.target.value.toUpperCase()),
       });
       const item = el(
         'li',
@@ -345,7 +369,9 @@ function renderPalette() {
             e.preventDefault();
             e.stopPropagation();
             item.classList.remove('drag-over');
-            reorderSwatch(dragIndex, index);
+            const from = dragIndex;
+            dragIndex = -1;
+            reorderSwatch(from, index);
           },
         },
         colorBtn,
@@ -377,11 +403,13 @@ function renderPalette() {
 
 function renderCandidates() {
   const used = new Set(state.palette.map((p) => p.hex));
+  const { candidates } = state.snapshot || state.analysis;
   $('candidateList').replaceChildren(
-    ...state.candidates.map((c) =>
+    ...candidates.map((c) =>
       el('button', {
         class: `cand${used.has(c.hex) ? ' used' : ''}`,
         type: 'button',
+        'aria-pressed': String(used.has(c.hex)),
         title: `${c.id} ${c.hex} · 面积 ${pct(c.share)}${used.has(c.hex) ? '（点击移出色卡）' : '（点击加入色卡）'}`,
         style: { background: c.hex },
         onclick: () => toggleCandidate(c),
@@ -401,8 +429,7 @@ function statCard(name, value, detail) {
 }
 
 function renderStats() {
-  const s = state.stats;
-  const l = state.labels;
+  const { stats: s, labels: l, candidates } = state.snapshot || state.analysis;
   $('stats').replaceChildren(
     statCard('明度', l.brightness, `L ${s.mean_l.toFixed(2)}`),
     statCard('反差', l.contrast, `${s.p5.toFixed(2)} – ${s.p95.toFixed(2)}`),
@@ -410,7 +437,7 @@ function renderStats() {
     statCard('冷暖', l.temperature, `暖 ${pct(s.warm_share) || '0%'} · 冷 ${pct(s.cool_share) || '0%'}`),
   );
   $('areaBar').replaceChildren(
-    ...state.candidates.map((c) =>
+    ...candidates.map((c) =>
       el('span', { title: `${c.hex} ${pct(c.share)}`, style: { background: c.hex, flex: `${c.share} 0 0` } }),
     ),
   );
@@ -453,12 +480,13 @@ function renderCard() {
 function renderPrompt() {
   for (const button of $('promptLang').querySelectorAll('button')) {
     button.classList.toggle('active', button.dataset.lang === state.lang);
+    button.setAttribute('aria-pressed', String(button.dataset.lang === state.lang));
   }
   const text = promptText();
   $('promptOut').textContent = text || '（色卡和风格前缀都为空）';
   $('copyPromptBtn').disabled = !text;
   const hasColors = state.palette.length > 0;
-  $('downloadPngBtn').disabled = !hasColors;
+  $('downloadPngBtn').disabled = exporting || !hasColors;
   $('copyCssBtn').disabled = !hasColors;
 }
 
@@ -466,11 +494,24 @@ function renderModelChip() {
   const chip = $('modelChip');
   const text = $('modelChipText');
   const s = state.settings;
+  const hosted = Boolean(s?.hosted);
+  $('settingsBtn').hidden = hosted;
+  $('logoutBtn').hidden = !hosted;
+  $('apiGuideBtn').hidden = !hosted;
+  chip.disabled = hosted;
+  if (hosted) {
+    document.body.classList.add('hosted');
+    $('brandSub').textContent = '私人工作台';
+    chip.title = '模型由服务器统一配置';
+    $('privacyNote').textContent = '图片上传到你的私人服务器取色，仅点「提取风格」时转发给模型。上限 20 MiB、2400 万像素。';
+  } else {
+    $('privacyNote').textContent = '取色和测量都在本机完成。只有点「提取风格」时，图片才会发给你配置的模型。';
+  }
   if (modelReady()) {
     text.textContent = `${s.model} · ${PROVIDER_LABELS[s.provider]}`;
     chip.classList.remove('warn');
   } else {
-    text.textContent = s?.model ? `${s.model} · 未填 API Key` : '未配置模型';
+    text.textContent = hosted ? '服务器未配置模型' : s?.model ? `${s.model} · 未填 API Key` : '未配置模型';
     chip.classList.add('warn');
   }
 }
@@ -484,6 +525,7 @@ function updateHistoryCount() {
 
 // ---------- palette editing ----------
 function markEdited(rerender = true) {
+  resetSeq++;
   state.source = 'edited';
   const [text, kind] = SOURCE_BADGES.edited;
   $('paletteSource').textContent = text;
@@ -496,11 +538,19 @@ function markEdited(rerender = true) {
   scheduleHistorySave();
 }
 
-async function shareOf(hex) {
+async function updateShare(swatch) {
+  const { hex } = swatch;
   try {
-    return (await callWithImage((id) => api('/api/locate', { method: 'POST', json: { id, hex } }))).share;
-  } catch {
-    return 0;
+    const { share } = await callWithImage('/api/locate', { hex });
+    const index = state.palette.indexOf(swatch);
+    if (index < 0 || swatch.hex !== hex) return;
+    swatch.share = share;
+    const button = $('palette').children[index].querySelector('.sw-color');
+    button.querySelector('.sw-share').textContent = pct(share);
+    button.setAttribute('aria-label', `复制 ${hex}，占比 ${pct(share) || '未测得'}`);
+    scheduleHistorySave();
+  } catch (err) {
+    if (err.name !== 'AbortError') toast(`无法测量颜色占比：${err.message}`);
   }
 }
 
@@ -512,11 +562,13 @@ function nextRoleName(base) {
   return `${base} ${n}`;
 }
 
-async function addColor(hex, baseRole) {
+function addColor(hex, baseRole) {
   if (state.palette.some((p) => p.hex === hex)) return toast(`${hex} 已在色卡里`);
   if (state.palette.length >= 12) return toast('色卡最多 12 个颜色');
-  state.palette.push({ id: '', role: nextRoleName(baseRole), hex, share: await shareOf(hex) });
+  const swatch = { id: '', role: nextRoleName(baseRole), hex, share: null };
+  state.palette.push(swatch);
   markEdited();
+  updateShare(swatch);
   toast(`已加入 ${hex}`);
 }
 
@@ -532,13 +584,14 @@ function reorderSwatch(from, to) {
   markEdited();
 }
 
-async function recolor(index, hex) {
-  const p = state.palette[index];
-  if (!p) return;
-  p.hex = hex;
-  p.id = '';
-  p.share = await shareOf(hex);
+function recolor(swatch, hex) {
+  if (state.palette.some((p) => p !== swatch && p.hex === hex)) {
+    renderPalette();
+    return toast(`${hex} 已在色卡里`);
+  }
+  Object.assign(swatch, { id: '', hex, share: null });
   markEdited();
+  updateShare(swatch);
 }
 
 function toggleCandidate(c) {
@@ -551,36 +604,31 @@ function toggleCandidate(c) {
 }
 
 async function resetPalette() {
-  if (!state.id) return;
+  if (!state.id || loading) return;
+  const seq = ++resetSeq;
   try {
     const count = $('countSelect').value;
-    const { palette } = await callWithImage((id) => api('/api/palette', { method: 'POST', json: { id, count } }));
+    const { palette } = await callWithImage('/api/palette', { count });
+    if (seq !== resetSeq) return;
     state.palette = palette;
     state.source = 'auto';
+    state.snapshot = null;
     renderPalette();
     renderCandidates();
+    renderStats();
     renderPrompt();
     scheduleHistorySave();
   } catch (err) {
-    toast(err.message);
+    if (seq === resetSeq && err.name !== 'AbortError') toast(err.message);
   }
 }
 
 // ---------- image loading ----------
-async function makeSample(blob) {
-  try {
-    const bitmap = await createImageBitmap(blob);
-    const scale = Math.min(1, SAMPLE_MAX / Math.max(bitmap.width, bitmap.height));
-    const canvas = el('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    return { canvas, data: ctx.getImageData(0, 0, canvas.width, canvas.height) };
-  } catch {
-    return null;
-  }
+function updateControls() {
+  $('extractBtn').disabled = !state.id || loading || Boolean(state.busy);
+  $('cancelBtn').hidden = !state.busy;
+  $('countSelect').disabled = loading;
+  $('resultBody').inert = loading;
 }
 
 function showPreview(url) {
@@ -598,27 +646,27 @@ function showPreview(url) {
 
 async function loadFile(file, restore = null) {
   if (!file || !(file.type || '').startsWith('image/')) return toast('请选择图片文件');
-  const seq = ++loadSeq;
-  if (state.busy) {
-    const prev = state.busy;
-    state.busy = null;
-    prev.abort();
-    $('cancelBtn').hidden = true;
-  }
+  flushHistorySave();
+  imageController.abort();
+  imageController = new AbortController();
+  const { signal } = imageController;
+  state.busy?.abort();
+  state.busy = null;
+  loading = true;
+  updateControls();
+  hideLoupe();
   setStatus('正在分析像素…', 'busy');
+  const url = URL.createObjectURL(file);
   try {
-    const count = $('countSelect').value;
+    const image = new Image();
+    image.src = url;
     const [result, sample] = await Promise.all([
-      api(`/api/analyze?count=${encodeURIComponent(count)}`, {
-        method: 'POST',
-        body: file,
-        headers: { 'content-type': file.type || 'application/octet-stream' },
-      }),
-      makeSample(file),
+      analyzeFile(file, signal),
+      image.decode().then(() => image, () => null),
     ]);
-    if (seq !== loadSeq) return;
+    if (signal.aborted) return;
     if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
-    state.previewUrl = URL.createObjectURL(file);
+    state.previewUrl = url;
     state.sample = sample;
     showPreview(state.previewUrl);
     $('sourceMeta').hidden = false;
@@ -630,9 +678,8 @@ async function loadFile(file, restore = null) {
       fileName: restore?.fileName || file.name || 'image',
       width: result.width,
       height: result.height,
-      candidates: restore?.candidates || result.candidates,
-      stats: restore?.stats || result.stats,
-      labels: restore?.labels || result.labels,
+      analysis: result,
+      snapshot: restore?.candidates && restore.stats && restore.labels ? restore : null,
       palette: restore?.palette || result.palette,
       source: restore?.source || 'auto',
       card: restore?.card || null,
@@ -640,47 +687,49 @@ async function loadFile(file, restore = null) {
       lang: restore?.lang || ($('langSelect').value === 'en' ? 'en' : 'zh'),
       historyId: restore?.id || null,
     });
-    $('extractBtn').disabled = false;
     renderAll();
     setStatus(
       restore
-        ? '已从历史记录恢复（使用缩略图）'
+        ? '已从历史记录恢复。重新提取或重置色卡时将分析缩略图。'
         : `像素分析完成：${result.width}×${result.height}，识别出 ${result.candidates.length} 个候选色`,
     );
   } catch (err) {
-    if (seq !== loadSeq) return;
-    setStatus(err.message, 'error');
+    if (!signal.aborted) setStatus(err.message, 'error');
+  } finally {
+    if (url !== state.previewUrl) URL.revokeObjectURL(url);
+    if (!signal.aborted) {
+      loading = false;
+      updateControls();
+    }
   }
 }
 
 // ---------- eyedropper ----------
+const pixel = el('canvas', { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+
 function samplePoint(event) {
   const img = $('preview');
   const { sample } = state;
-  if (!sample) return null;
+  if (!sample || loading) return null;
   const rect = img.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
-  const x = Math.floor(((event.clientX - rect.left) / rect.width) * sample.data.width);
-  const y = Math.floor(((event.clientY - rect.top) / rect.height) * sample.data.height);
-  if (x < 0 || y < 0 || x >= sample.data.width || y >= sample.data.height) return null;
-  let r = 0, g = 0, b = 0, n = 0;
-  for (let dy = -2; dy <= 2; dy++) {
-    for (let dx = -2; dx <= 2; dx++) {
-      const px = Math.min(sample.data.width - 1, Math.max(0, x + dx));
-      const py = Math.min(sample.data.height - 1, Math.max(0, y + dy));
-      const i = (py * sample.data.width + px) * 4;
-      if (sample.data.data[i + 3] < 128) continue;
-      r += sample.data.data[i];
-      g += sample.data.data[i + 1];
-      b += sample.data.data[i + 2];
-      n++;
-    }
-  }
-  if (!n) return null;
-  return '#' + [r, g, b].map((v) => Math.round(v / n).toString(16).padStart(2, '0')).join('').toUpperCase();
+  const x = Math.floor(((event.clientX - rect.left) / rect.width) * sample.naturalWidth);
+  const y = Math.floor(((event.clientY - rect.top) / rect.height) * sample.naturalHeight);
+  if (x < 0 || y < 0 || x >= sample.naturalWidth || y >= sample.naturalHeight) return null;
+  // Read one source pixel, not a mix of the two colors along an edge.
+  pixel.clearRect(0, 0, 1, 1);
+  pixel.drawImage(sample, x, y, 1, 1, 0, 0, 1, 1);
+  const [r, g, b, a] = pixel.getImageData(0, 0, 1, 1).data;
+  if (a < 128) return null;
+  return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase();
 }
 
 let loupeFrame = 0;
+function hideLoupe() {
+  cancelAnimationFrame(loupeFrame);
+  $('loupe').hidden = true;
+}
+
 function onPreviewMove(event) {
   cancelAnimationFrame(loupeFrame);
   loupeFrame = requestAnimationFrame(() => {
@@ -702,36 +751,38 @@ function onPreviewMove(event) {
 
 // ---------- model extraction ----------
 async function extractStyle() {
-  if (!state.id || state.busy) return;
+  if (!state.id || state.busy || loading) return;
   if (!modelReady()) {
+    if (state.settings?.hosted) {
+      setStatus('服务器暂未配置视觉模型，可继续取色、手动填写风格卡或导出。', 'error');
+      return;
+    }
     await openSettings('请先配置支持图片输入的视觉模型');
     return;
   }
   const controller = new AbortController();
   state.busy = controller;
-  $('extractBtn').disabled = true;
-  $('cancelBtn').hidden = false;
+  updateControls();
   const started = Date.now();
-  const tick = () =>
-    setStatus(`${state.settings.model} 正在分析画面… ${Math.round((Date.now() - started) / 1000)} 秒`, 'busy');
+  const model = state.settings.model;
+  const tick = () => {
+    if (state.busy === controller) setStatus(`${model} 正在分析画面… ${Math.round((Date.now() - started) / 1000)} 秒`, 'busy');
+  };
   tick();
   const timer = setInterval(tick, 1000);
   try {
     const count = $('countSelect').value;
     const language = $('langSelect').value;
     const description = $('description').value;
-    const result = await callWithImage((id) =>
-      api('/api/extract', {
-        method: 'POST',
-        signal: controller.signal,
-        json: { id, count, language, description },
-      }),
-    );
+    const result = await callWithImage('/api/extract', { count, language, description }, controller.signal);
     if (state.busy !== controller) return;
+    flushHistorySave();
+    resetSeq++;
     Object.assign(state, {
       card: result.card,
       palette: result.palette,
       source: 'model',
+      snapshot: null,
       model: result.model,
       lang: language === 'en' ? 'en' : 'zh',
       historyId: null,
@@ -747,8 +798,7 @@ async function extractStyle() {
     clearInterval(timer);
     if (state.busy === controller) {
       state.busy = null;
-      $('extractBtn').disabled = !state.id;
-      $('cancelBtn').hidden = true;
+      updateControls();
     }
   }
 }
@@ -757,68 +807,81 @@ async function extractStyle() {
 function readHistory() {
   try {
     const items = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
-    return Array.isArray(items) ? items : [];
+    return Array.isArray(items) ? items.filter((item) => item?.id && Array.isArray(item.palette)) : [];
   } catch {
     return [];
   }
 }
 
 function writeHistory(items) {
-  let list = items.slice(0, HISTORY_MAX);
-  while (list.length) {
-    try {
-      localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
-      updateHistoryCount();
-      return true;
-    } catch {
-      list = list.slice(0, -1);
-    }
+  try {
+    if (items.length) localStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(0, HISTORY_MAX)));
+    else localStorage.removeItem(HISTORY_KEY);
+  } catch {
+    toast('无法更新历史记录，请检查浏览器存储权限或可用空间');
+    return false;
   }
-  localStorage.removeItem(HISTORY_KEY);
   updateHistoryCount();
-  return false;
+  return true;
 }
 
 function thumbnail() {
-  if (!state.sample) return '';
-  const { canvas } = state.sample;
-  const scale = Math.min(1, 480 / Math.max(canvas.width, canvas.height));
+  const { sample } = state;
+  if (!sample) return '';
+  const scale = Math.min(1, 480 / Math.max(sample.naturalWidth, sample.naturalHeight));
   const thumb = el('canvas');
-  thumb.width = Math.max(1, Math.round(canvas.width * scale));
-  thumb.height = Math.max(1, Math.round(canvas.height * scale));
+  thumb.width = Math.max(1, Math.round(sample.naturalWidth * scale));
+  thumb.height = Math.max(1, Math.round(sample.naturalHeight * scale));
   const ctx = thumb.getContext('2d');
-  ctx.fillStyle = '#FAF9F6';
-  ctx.fillRect(0, 0, thumb.width, thumb.height);
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(canvas, 0, 0, thumb.width, thumb.height);
-  return thumb.toDataURL('image/jpeg', 0.82);
+  ctx.drawImage(sample, 0, 0, thumb.width, thumb.height);
+  // Keep flat artwork lossless and photos compact. Both formats preserve transparency.
+  const png = thumb.toDataURL('image/png');
+  return png.length < 120000 ? png : thumb.toDataURL('image/webp', 0.88);
+}
+
+let historyTimer = 0;
+function cancelHistorySave() {
+  clearTimeout(historyTimer);
+  historyTimer = 0;
 }
 
 function saveHistory() {
-  if (!state.id) return;
+  cancelHistorySave();
+  if (!state.id) return false;
   const items = readHistory();
+  const thumb = items.find((i) => i.id === state.historyId)?.thumb || thumbnail();
+  if (!thumb) {
+    toast('浏览器无法生成缩略图，未存入历史记录');
+    return false;
+  }
+  const { candidates, stats, labels } = state.snapshot || state.analysis;
   const entry = {
     id: state.historyId || `h${Date.now().toString(36)}`,
     time: Date.now(),
     fileName: state.fileName,
-    thumb: items.find((i) => i.id === state.historyId)?.thumb || thumbnail(),
+    thumb,
     card: state.card ? structuredClone(state.card) : null,
     palette: structuredClone(state.palette),
-    candidates: state.candidates,
-    stats: state.stats,
-    labels: state.labels,
+    candidates,
+    stats,
+    labels,
     source: state.source,
     model: state.model,
     lang: state.lang,
   };
+  if (!writeHistory([entry, ...items.filter((i) => i.id !== entry.id)])) return false;
   state.historyId = entry.id;
-  writeHistory([entry, ...items.filter((i) => i.id !== entry.id)]);
+  return true;
 }
 
-let historyTimer = 0;
+function flushHistorySave() {
+  if (historyTimer) saveHistory();
+}
+
 function scheduleHistorySave() {
   if (!state.historyId) return;
-  clearTimeout(historyTimer);
+  cancelHistorySave();
   historyTimer = setTimeout(saveHistory, 800);
 }
 
@@ -861,8 +924,11 @@ function renderHistory() {
             class: 'history-del',
             type: 'button',
             onclick: () => {
-              writeHistory(readHistory().filter((i) => i.id !== item.id));
-              if (state.historyId === item.id) state.historyId = null;
+              if (!writeHistory(readHistory().filter((i) => i.id !== item.id))) return;
+              if (state.historyId === item.id) {
+                cancelHistorySave();
+                state.historyId = null;
+              }
               renderHistory();
             },
           },
@@ -921,14 +987,15 @@ function renderModelPicker(filter = '') {
   }
   const q = filter.trim().toLowerCase();
   const visible = q ? models.filter((m) => m.toLowerCase().includes(q)) : models;
-  const list = visible.length ? visible : models;
   const current = $('modelInput').value.trim();
   $('modelPickerTitle').textContent =
-    q && visible.length && visible.length < models.length
+    q && !visible.length
+      ? '列表中无匹配项，可手动填写模型名。'
+      : q && visible.length < models.length
       ? `匹配 ${visible.length} / ${models.length} 个模型（点击选用）`
       : `共 ${models.length} 个可用模型（点击选用）`;
   $('modelChips').replaceChildren(
-    ...list.map((name) =>
+    ...visible.map((name) =>
       el(
         'button',
         {
@@ -946,6 +1013,17 @@ function renderModelPicker(filter = '') {
   picker.hidden = false;
 }
 
+function resetModelList() {
+  modelRequest?.abort();
+  modelRequest = null;
+  state.fetchedModels = [];
+  $('modelPicker').hidden = true;
+  $('modelChips').replaceChildren();
+  $('loadModelsBtn').disabled = false;
+  $('loadModelsBtn').textContent = '获取列表';
+  setSettingsFeedback('');
+}
+
 function fillSettingsForm() {
   const form = $('settingsForm');
   const s = state.settings || DEFAULT_SETTINGS;
@@ -960,11 +1038,11 @@ function fillSettingsForm() {
   $('configPath').textContent = s.configPath ? `配置文件：${s.configPath}` : '';
   updateProviderHints(s.provider);
   updateKeyUi();
-  setSettingsFeedback('');
-  renderModelPicker();
+  resetModelList();
 }
 
 async function openSettings(message = '') {
+  if (state.settings?.hosted) return;
   if (!state.settings) {
     try {
       state.settings = await api('/api/settings');
@@ -975,6 +1053,7 @@ async function openSettings(message = '') {
   fillSettingsForm();
   if (message) setSettingsFeedback(message, 'error');
   $('settingsDialog').showModal();
+  $('settingsDialog').querySelector('.dialog-body').scrollTop = 0;
 }
 
 function settingsPayload() {
@@ -995,6 +1074,16 @@ async function saveSettings() {
   state.settings = await api('/api/settings', { method: 'POST', json: settingsPayload() });
   state.pendingClearKey = false;
   renderModelChip();
+}
+
+function renderApiExample() {
+  const endpoint = `${location.origin}/v1/${$('apiMethod').value}?count=5&language=zh&format=json`;
+  $('apiExample').textContent = [
+    'curl -H "Authorization: Bearer $STYLECARD_API_TOKEN"',
+    '  -H "Content-Type: image/jpeg"',
+    '  --data-binary "@reference.jpg"',
+    `  "${endpoint}"`,
+  ].join(' \\\n');
 }
 
 // ---------- wiring ----------
@@ -1052,7 +1141,7 @@ function bindEvents() {
     });
   }
   window.addEventListener('paste', (e) => {
-    if ($('settingsDialog').open) return;
+    if ($('settingsDialog').open || $('apiGuide').open) return;
     const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'));
     if (!item) return;
     e.preventDefault();
@@ -1060,7 +1149,7 @@ function bindEvents() {
     loadFile(item.getAsFile());
   });
   window.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !$('settingsDialog').open && !$('historyDialog').open) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !document.querySelector('dialog[open]')) {
       if (state.id && !state.busy) {
         e.preventDefault();
         extractStyle();
@@ -1069,7 +1158,6 @@ function bindEvents() {
   });
 
   const preview = $('preview');
-  const hideLoupe = () => ($('loupe').hidden = true);
   preview.addEventListener('mousemove', onPreviewMove);
   preview.addEventListener('mouseleave', hideLoupe);
   window.addEventListener('scroll', hideLoupe, { passive: true });
@@ -1085,6 +1173,7 @@ function bindEvents() {
   $('extractBtn').addEventListener('click', extractStyle);
   $('cancelBtn').addEventListener('click', () => state.busy?.abort());
   $('resetPaletteBtn').addEventListener('click', resetPalette);
+  $('addColorBtn').addEventListener('click', () => $('addColorInput').click());
   $('addColorInput').addEventListener('change', (e) => addColor(e.target.value.toUpperCase(), '自定义'));
 
   $('manualCardBtn').addEventListener('click', () => {
@@ -1101,6 +1190,7 @@ function bindEvents() {
     state.model = '';
     renderCard();
     renderPrompt();
+    scheduleHistorySave();
     $('f-name').focus();
   });
   $('clearCardBtn').addEventListener('click', () => {
@@ -1126,6 +1216,7 @@ function bindEvents() {
     if (!lang) return;
     state.lang = lang;
     renderPrompt();
+    scheduleHistorySave();
   });
   $('copyPromptBtn').addEventListener('click', () => copy(promptText(), '提示词已复制'));
   $('copyJsonBtn').addEventListener('click', () => copy(JSON.stringify(cardDocument(), null, 2), 'JSON 已复制'));
@@ -1137,27 +1228,53 @@ function bindEvents() {
   );
   $('copyCssBtn').addEventListener('click', () => copy(cssVariables(), 'CSS 变量已复制'));
   $('saveHistoryBtn').addEventListener('click', () => {
-    if (!state.id) return;
-    saveHistory();
-    toast('已存入历史记录');
+    if (saveHistory()) toast('已存入历史记录');
   });
   $('downloadPngBtn').addEventListener('click', async () => {
+    if (exporting || loading) return;
     if (!state.palette.length) return toast('色卡是空的');
     const btn = $('downloadPngBtn');
     const original = btn.textContent;
+    const name = safeName(state.card?.name || state.fileName);
+    const card = state.card && { ...state.card, prefix: promptPrefix() };
+    const palette = structuredClone(state.palette);
+    exporting = true;
     btn.disabled = true;
     btn.textContent = '生成中…';
     try {
-      const blob = await callWithImage((id) =>
-        api('/api/card', { method: 'POST', json: { id, card: state.card, palette: state.palette } }),
-      );
-      download(blob, `${safeName(state.card?.name || state.fileName)}.stylecard.png`);
+      const blob = await callWithImage('/api/card', { card, palette, archivedStats: state.snapshot?.stats });
+      download(blob, `${name}.stylecard.png`);
     } catch (err) {
-      toast(err.message);
+      if (err.name !== 'AbortError') toast(err.message);
     } finally {
+      exporting = false;
       btn.disabled = !state.palette.length;
       btn.textContent = original;
     }
+  });
+
+  // Private server controls
+  const guide = $('apiGuide');
+  closeOnBackdrop(guide);
+  $('apiGuideBtn').addEventListener('click', () => {
+    renderApiExample();
+    guide.showModal();
+  });
+  $('apiMethod').addEventListener('change', renderApiExample);
+  $('copyApiBtn').addEventListener('click', () => copy($('apiExample').textContent, '调用示例已复制'));
+  $('closeApiBtn').addEventListener('click', () => guide.close());
+  $('logoutBtn').addEventListener('click', async () => {
+    $('logoutBtn').disabled = true;
+    try {
+      await api('/api/logout', { method: 'POST' });
+      location.replace('/login');
+    } catch (err) {
+      $('logoutBtn').disabled = false;
+      toast(`退出失败：${err.message}`);
+    }
+  });
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted && state.settings?.hosted) location.reload();
   });
 
   // Settings dialog
@@ -1167,11 +1284,15 @@ function bindEvents() {
   $('modelChip').addEventListener('click', () => openSettings());
   $('closeSettingsBtn').addEventListener('click', () => settingsDialog.close());
   $('closeSettingsIconBtn').addEventListener('click', () => settingsDialog.close());
+  settingsDialog.addEventListener('close', () => {
+    if (settingsDialog.open) return;
+    resetModelList();
+    $('apiKeyInput').value = '';
+  });
+  $('settingsForm').baseUrl.addEventListener('input', resetModelList);
   $('settingsForm').provider.addEventListener('change', (e) => {
-    state.fetchedModels = [];
-    renderModelPicker();
+    resetModelList();
     updateProviderHints(e.target.value);
-    setSettingsFeedback('');
   });
   $('toggleKeyBtn').addEventListener('click', () => {
     const input = $('apiKeyInput');
@@ -1180,11 +1301,13 @@ function bindEvents() {
     $('toggleKeyBtn').textContent = show ? '隐藏' : '显示';
   });
   $('clearKeyBtn').addEventListener('click', () => {
+    resetModelList();
     state.pendingClearKey = !state.pendingClearKey;
     if (state.pendingClearKey) $('apiKeyInput').value = '';
     updateKeyUi();
   });
   $('apiKeyInput').addEventListener('input', () => {
+    resetModelList();
     if ($('apiKeyInput').value.trim() && state.pendingClearKey) {
       state.pendingClearKey = false;
       updateKeyUi();
@@ -1195,27 +1318,33 @@ function bindEvents() {
   });
   $('closeModelPickerBtn').addEventListener('click', () => ($('modelPicker').hidden = true));
   $('loadModelsBtn').addEventListener('click', async () => {
+    resetModelList();
+    const controller = new AbortController();
+    modelRequest = controller;
     const button = $('loadModelsBtn');
     button.disabled = true;
     button.textContent = '获取中…';
-    setSettingsFeedback('');
     try {
-      const { models } = await api('/api/models', { method: 'POST', json: settingsPayload() });
+      const { models } = await api('/api/models', { method: 'POST', json: settingsPayload(), signal: controller.signal });
+      if (controller.signal.aborted || !settingsDialog.open) return;
       state.fetchedModels = models;
       if (!models.length) {
         setSettingsFeedback('连接成功，但接口没有返回模型列表，请手动填写模型名。', 'ok');
       } else {
         if (!$('modelInput').value.trim()) $('modelInput').value = models[0];
         renderModelPicker();
-        $('modelPicker').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        document.querySelector('#modelChips .active')?.scrollIntoView({ block: 'nearest' });
         setSettingsFeedback(`连接成功，获取到 ${models.length} 个模型，点击上方标签即可选用。`, 'ok');
+        $('modelPicker').scrollIntoView({ block: 'nearest' });
+        document.querySelector('#modelChips .active')?.scrollIntoView({ block: 'nearest' });
       }
     } catch (err) {
-      setSettingsFeedback(err.message, 'error');
+      if (!controller.signal.aborted) setSettingsFeedback(err.message, 'error');
     } finally {
-      button.disabled = false;
-      button.textContent = '获取列表';
+      if (modelRequest === controller) {
+        modelRequest = null;
+        button.disabled = false;
+        button.textContent = '获取列表';
+      }
     }
   });
   $('settingsForm').addEventListener('submit', async (e) => {
@@ -1237,7 +1366,18 @@ function bindEvents() {
   // History dialog
   const historyDialog = $('historyDialog');
   closeOnBackdrop(historyDialog);
+  window.addEventListener('pagehide', flushHistorySave);
+  window.addEventListener('storage', (event) => {
+    if (event.key && event.key !== HISTORY_KEY) return;
+    if (state.historyId && !readHistory().some((entry) => entry.id === state.historyId)) {
+      cancelHistorySave();
+      state.historyId = null;
+    }
+    updateHistoryCount();
+    if (historyDialog.open) renderHistory();
+  });
   $('historyBtn').addEventListener('click', () => {
+    flushHistorySave();
     renderHistory();
     historyDialog.showModal();
   });
@@ -1249,9 +1389,9 @@ function bindEvents() {
       return;
     }
     resetClearConfirm();
-    localStorage.removeItem(HISTORY_KEY);
+    if (!writeHistory([])) return;
+    cancelHistorySave();
     state.historyId = null;
-    updateHistoryCount();
     renderHistory();
     toast('历史记录已清空');
   });
@@ -1264,7 +1404,8 @@ async function init() {
     state.settings = await api('/api/settings');
     renderModelChip();
   } catch (err) {
-    setStatus(`无法连接本地服务：${err.message}`, 'error');
+    $('modelChipText').textContent = '无法连接服务';
+    setStatus(`无法连接 StyleCard：${err.message}`, 'error');
   }
 }
 
