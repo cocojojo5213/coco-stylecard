@@ -44,6 +44,15 @@ def _upstream_message(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()[:300]
 
 
+_HINTS = {
+    401: "。请检查 API Key 是否正确",
+    403: "。请检查 API Key 是否有权限使用这个模型",
+    404: "。请检查 Base URL（通常以 /v1 结尾）和模型名称",
+    429: "。请求太频繁或额度不足，请稍后再试",
+    503: "。服务暂时不可用，请稍后重试或换一个模型",
+}
+
+
 def _http(url: str, headers: dict, body: dict | None = None, timeout: float = 180) -> dict:
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, method="POST" if body is not None else "GET")
@@ -60,7 +69,9 @@ def _http(url: str, headers: dict, body: dict | None = None, timeout: float = 18
         with err:
             text = err.read().decode("utf-8", errors="replace")
         status = err.code if err.code in (401, 403) else 502
-        raise ProviderError(f"模型接口返回 {err.code}：{_upstream_message(text) or err.reason}", status, err.code) from None
+        hint = _HINTS.get(err.code) or (_HINTS[503] if err.code >= 500 else "")
+        message = f"模型接口返回 {err.code}：{_upstream_message(text) or err.reason}{hint}"
+        raise ProviderError(message, status, err.code) from None
     except (TimeoutError, socket.timeout):
         raise ProviderError("模型响应超时，请稍后重试或换一个更快的模型", 504) from None
     except urllib.error.URLError as err:
