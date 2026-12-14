@@ -10,7 +10,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from .color import describe_stats, hex_to_oklab
+from . import BRAND
+from .color import hex_to_oklab, measurement_line
 
 WIDTH = 1600
 SCALE = 2  # draw at 2x and downsample for smooth edges
@@ -109,7 +110,8 @@ def _share(v: float) -> str:
     return f"{v * 100:.1f}%" if v >= 0.001 else ""
 
 
-def render_card(image: Image.Image, palette: list[dict], card: dict | None = None, stats: dict | None = None) -> Image.Image:
+def render_card(image: Image.Image, palette: list[dict], card: dict | None = None, stats: dict | None = None,
+                *, language: str = "zh") -> Image.Image:
     s = SCALE
     w, pad = WIDTH * s, 72 * s
     inner = w - 2 * pad
@@ -131,9 +133,12 @@ def render_card(image: Image.Image, palette: list[dict], card: dict | None = Non
     canvas.paste(image.convert("RGB").resize((img_w, img_h), Image.Resampling.LANCZOS), (x0, y), mask)
 
     y += img_h + 64 * s
-    draw.text((pad, y), _fit((card or {}).get("name") or "色卡", f_title, inner), font=f_title, fill=INK)
+    title = (card or {}).get("name") or ("Color palette" if language == "en" else "色卡")
+    draw.text((pad, y), _fit(title, f_title, inner), font=f_title, fill=INK)
     y += 66 * s
-    subtitle = " · ".join(v for v in (card.get("category"), card.get("subcategory")) if v) if card else "像素实测色卡"
+    subtitle = "Measured from image pixels" if language == "en" else "像素实测色卡"
+    if card:
+        subtitle = " · ".join(v for v in (card.get("category"), card.get("subcategory")) if v) or subtitle
     draw.text((pad, y), _fit(subtitle, f_sub, inner), font=f_sub, fill=MUTED)
     y += 70 * s
 
@@ -158,11 +163,10 @@ def render_card(image: Image.Image, palette: list[dict], card: dict | None = Non
             y += 46 * s
 
     y = height - pad - 30 * s
-    if stats:
-        label = describe_stats(stats)
-        summary = f"明度{label['brightness']} · {label['contrast']} · {label['saturation']} · {label['temperature']}"
-        draw.text((pad, y), summary, font=f_small, fill=FAINT)
-    brand = "StyleCard"
     f_brand = _font("bold", 24 * s)
-    draw.text((w - pad - f_brand.getlength(brand), y), brand, font=f_brand, fill=FAINT)
+    brand_x = w - pad - f_brand.getlength(BRAND)
+    if stats:
+        summary = _fit(measurement_line(stats, language), f_small, brand_x - pad - 24 * s)
+        draw.text((pad, y), summary, font=f_small, fill=FAINT)
+    draw.text((brand_x, y), BRAND, font=f_brand, fill=FAINT)
     return canvas.resize((WIDTH, round(height / s)), Image.Resampling.LANCZOS)

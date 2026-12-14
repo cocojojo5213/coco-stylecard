@@ -14,6 +14,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .i18n import tr
+
 DEFAULT_BASE_URLS = {
     "openai": "https://api.openai.com/v1",
     "anthropic": "https://api.anthropic.com",
@@ -46,11 +48,11 @@ def _upstream_message(text: str) -> str:
 
 
 _HINTS = {
-    401: "。请检查 API Key 是否正确",
-    403: "。请检查 API Key 是否有权限使用这个模型",
-    404: "。请检查 Base URL（通常以 /v1 结尾）和模型名称",
-    429: "。请求太频繁或额度不足，请稍后再试",
-    503: "。服务暂时不可用，请稍后重试或换一个模型",
+    401: ("。请检查 API Key 是否正确", " Check your API key."),
+    403: ("。请检查 API Key 是否有权限使用这个模型", " Check that your key has access to this model."),
+    404: ("。请检查 Base URL（通常以 /v1 结尾）和模型名称", " Check the base URL (usually ending in /v1) and model ID."),
+    429: ("。请求太频繁或额度不足，请稍后再试", " Check your quota or try again later."),
+    503: ("。服务暂时不可用，请稍后重试或换一个模型", " Service unavailable. Try again later or switch models."),
 }
 
 
@@ -62,7 +64,7 @@ def _http(url: str, headers: dict, body: dict | None = None, timeout: float = 18
     data = json.dumps(body).encode("utf-8") if body is not None else None
     for attempt in range(retries + 1):
         req = urllib.request.Request(url, data=data, method="POST" if body is not None else "GET")
-        req.add_header("user-agent", "stylecard")
+        req.add_header("user-agent", "coco-stylecard")
         if body is not None:
             req.add_header("content-type", "application/json")
         for key, value in headers.items():
@@ -79,24 +81,26 @@ def _http(url: str, headers: dict, body: dict | None = None, timeout: float = 18
                 time.sleep(RETRY_DELAY)
                 continue
             status = err.code if err.code in (401, 403) else 502
-            hint = _HINTS.get(err.code) or (_HINTS[503] if err.code >= 500 else "")
-            message = f"模型接口返回 {err.code}：{_upstream_message(text) or err.reason}{hint}"
+            hint = _HINTS.get(err.code) or (_HINTS[503] if err.code >= 500 else ("", ""))
+            prefix = tr(f"模型接口返回 {err.code}：", f"Provider returned HTTP {err.code}: ")
+            message = prefix + (_upstream_message(text) or str(err.reason)) + tr(*hint)
             raise ProviderError(message, status, err.code) from None
-        except (TimeoutError, socket.timeout):
-            raise ProviderError("模型响应超时，请稍后重试或换一个更快的模型", 504) from None
-        except urllib.error.URLError as err:
+        except (TimeoutError, socket.timeout, urllib.error.URLError) as err:
             reason = getattr(err, "reason", err)
             if isinstance(reason, (TimeoutError, socket.timeout)):
-                raise ProviderError("模型响应超时，请稍后重试或换一个更快的模型", 504) from None
-            raise ProviderError(f"无法连接模型接口（{reason}），请检查 Base URL、网络或代理设置") from None
+                raise ProviderError(tr("模型响应超时，请稍后重试或换一个更快的模型",
+                                       "The model timed out. Retry or choose a faster model."), 504) from None
+            raise ProviderError(tr(f"无法连接模型接口（{reason}），请检查 Base URL、网络或代理设置",
+                                   f"Cannot reach the model ({reason}). Check the base URL, network or proxy.")) from None
     try:
         result = json.loads(text)
     except ValueError:
-        raise ProviderError(f"模型接口返回的不是 JSON：{text[:200]}") from None
+        raise ProviderError(tr("模型接口返回的不是 JSON：", "Expected JSON from the provider: ") + text[:200]) from None
     if not isinstance(result, dict):
-        raise ProviderError("模型接口返回的 JSON 格式不正确，请检查接口类型和 Base URL")
+        raise ProviderError(tr("模型接口返回的 JSON 格式不正确，请检查接口类型和 Base URL",
+                               "Unexpected JSON. Check the provider and base URL."))
     if result.get("error"):
-        raise ProviderError(f"模型接口返回错误：{_upstream_message(text)}")
+        raise ProviderError(tr("模型接口返回错误：", "Provider error: ") + _upstream_message(text))
     return result
 
 
@@ -195,7 +199,8 @@ def _gemini(cfg: dict, request: dict):
         candidates = data.get("candidates") or []
         if not candidates:
             reason = (data.get("promptFeedback") or {}).get("blockReason")
-            raise ProviderError(f"请求被模型拒绝：{reason}" if reason else "模型没有返回结果")
+            raise ProviderError(tr("请求被模型拒绝：", "Request declined: ") + str(reason) if reason
+                                else tr("模型没有返回结果", "No results from the model."))
         parts = (candidates[0].get("content") or {}).get("parts") or []
         return "".join(p.get("text", "") for p in parts if not p.get("thought"))
 
@@ -217,7 +222,7 @@ def _without_temperature(body: dict) -> dict | None:
 def chat(cfg: dict, request: dict, timeout: float = 180) -> str:
     """Sends a provider-neutral request and returns the reply text."""
     if not cfg.get("model"):
-        raise ProviderError("请先在设置里填写模型名称", 400)
+        raise ProviderError(tr("请先在设置里填写模型名称", "Enter a model ID in Settings first."), 400)
     url, headers, body, read = _BUILDERS.get(cfg.get("provider"), _openai)(cfg, request)
     try:
         data = _http(url, headers, body, timeout)
@@ -230,9 +235,10 @@ def chat(cfg: dict, request: dict, timeout: float = 180) -> str:
     try:
         text = read(data)
     except (AttributeError, TypeError, KeyError, IndexError):
-        raise ProviderError("无法读取模型回复，请检查接口类型和模型名称") from None
+        raise ProviderError(tr("无法读取模型回复，请检查接口类型和模型名称",
+                               "Cannot read the model response. Check the provider and model ID.")) from None
     if not text.strip():
-        raise ProviderError("模型没有返回内容")
+        raise ProviderError(tr("模型没有返回内容", "The model response was empty."))
     return text
 
 
@@ -248,7 +254,8 @@ def list_models(cfg: dict, timeout: float = 30) -> list[str]:
         data = _http(f"{_openai_root(cfg)}/models", {"authorization": auth}, timeout=timeout)
     items = data.get("models" if provider == "gemini" else "data")
     if not isinstance(items, list):
-        raise ProviderError("未找到模型列表，请检查接口类型和 Base URL，或手动填写模型名")
+        raise ProviderError(tr("未找到模型列表，请检查接口类型和 Base URL，或手动填写模型名",
+                               "No model list found. Check the provider and base URL or enter a model ID."))
     names = set()
     for item in items:
         if provider == "gemini":

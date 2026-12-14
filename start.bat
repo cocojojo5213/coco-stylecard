@@ -11,11 +11,11 @@ if not defined PY goto :nopython
 %PY% -c "import sys; sys.exit(sys.version_info < (3, 10))" >nul 2>nul || goto :nopython
 
 if not exist ".venv\Scripts\python.exe" (
-  echo [StyleCard] Creating a virtual environment...
+  echo [Coco StyleCard] Creating a virtual environment...
   %PY% -m venv .venv || goto :failed
 )
 fc /b requirements.txt .venv\requirements.installed >nul 2>nul || (
-  echo [StyleCard] Installing dependencies...
+  echo [Coco StyleCard] Installing dependencies...
   ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r requirements.txt || goto :failed
   copy /y requirements.txt .venv\requirements.installed >nul
 )
@@ -24,11 +24,11 @@ fc /b requirements.txt .venv\requirements.installed >nul 2>nul || (
 exit /b %errorlevel%
 
 :nopython
-echo [StyleCard] Python 3.10 or newer is required: https://www.python.org/downloads/
+echo [Coco StyleCard] Python 3.10 or newer is required: https://www.python.org/downloads/
 pause
 exit /b 1
 
 :failed
-echo [StyleCard] Setup failed. See the messages above.
+echo [Coco StyleCard] Setup failed. See the messages above.
 pause
 exit /b 1

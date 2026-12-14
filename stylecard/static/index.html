@@ -3,169 +3,187 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>StyleCard · 风格卡与色卡提取</title>
+    <title data-en="Coco StyleCard · Palettes and style prompts">Coco StyleCard · 风格卡与色卡提取</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
     <header class="topbar">
       <div class="brand">
-        <img src="favicon.svg" alt="" width="28" height="28" />
-        <span class="brand-name">StyleCard</span>
-        <span id="brandSub" class="brand-sub">风格卡 · 色卡提取</span>
+        <img src="favicon.svg" alt="" width="32" height="32" />
+        <span class="brand-name"><em>Coco</em> StyleCard</span>
+        <span id="brandSub" class="brand-sub" data-en="Palettes &amp; style prompts">风格卡 · 色卡提取</span>
       </div>
       <div class="top-actions">
-        <button id="modelChip" class="chip warn" type="button" title="点击打开模型设置" disabled>
+        <button id="modelChip" class="chip warn" type="button" title="点击打开模型设置" data-en-title="Open model settings" disabled>
           <span class="chip-dot" aria-hidden="true"></span>
-          <span id="modelChipText">连接中…</span>
+          <span id="modelChipText" data-en="Connecting…">连接中…</span>
         </button>
         <button id="historyBtn" class="ghost" type="button">
-          <span>历史<span class="history-suffix">记录</span></span>
+          <span data-en="History">历史记录</span>
           <span id="historyCount" class="count-pill" hidden>0</span>
         </button>
-        <button id="settingsBtn" class="ghost" type="button" hidden>设置</button>
+        <button id="settingsBtn" class="ghost" type="button" data-en="Settings" hidden>设置</button>
         <button id="apiGuideBtn" class="ghost" type="button" hidden>API</button>
-        <button id="logoutBtn" class="ghost" type="button" hidden>退出</button>
+        <button id="uiLangBtn" class="language" type="button" title="切换到英文界面" data-en-title="Switch interface to Chinese">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+            <circle cx="10" cy="10" r="8.4" />
+            <ellipse cx="10" cy="10" rx="3.8" ry="8.4" />
+            <path d="M2 10h16" />
+          </svg>
+          <span data-en="中文">EN</span>
+        </button>
       </div>
     </header>
 
     <main class="layout">
-      <section class="panel source" aria-label="参考图">
-        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="选择或拖入参考图">
+      <section class="panel source" aria-label="参考图" data-en-label="Reference image">
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="选择或拖入参考图" data-en-label="Choose or drop a reference image">
           <div class="dz-empty">
             <svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true">
               <rect x="6" y="9" width="36" height="30" rx="5" fill="none" stroke="currentColor" stroke-width="2.5" />
               <circle cx="17" cy="19" r="3.5" fill="currentColor" />
               <path d="M9 35l10-10 7 7 5-5 8 8" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" />
             </svg>
-            <p class="dz-title">拖入图片、点击选择，或按 Ctrl+V 粘贴</p>
-            <p id="privacyNote" class="muted">只有点「提取风格」时，图片才会发给你配置的模型。</p>
+            <p class="dz-title" data-en="Drop an image, click to browse, or paste with Ctrl+V">拖入图片、点击选择，或按 Ctrl+V 粘贴</p>
+            <p id="privacyNote" class="muted" data-en="Only Extract style sends the image to your model.">只有点「提取风格」时，图片才会发给你配置的模型。</p>
           </div>
           <figure class="dz-preview" hidden>
-            <img id="preview" alt="参考图预览" draggable="false" />
+            <img id="preview" alt="参考图预览" data-en-alt="Reference preview" draggable="false" />
           </figure>
-          <div class="dz-drop-mask" aria-hidden="true">松开鼠标载入参考图</div>
+          <div class="dz-drop-mask" aria-hidden="true" data-en="Drop to load this image">松开鼠标载入参考图</div>
           <input id="fileInput" type="file" accept="image/*" hidden />
         </div>
         <div id="loupe" class="loupe" hidden><span class="loupe-swatch"></span><code class="loupe-hex"></code></div>
         <div id="sourceMeta" class="source-meta" hidden>
-          <span id="pickHint" class="hint">点击图片可吸取颜色加入色卡</span>
+          <span id="pickHint" class="hint" data-en="Click the image to sample a color">点击图片可吸取颜色加入色卡</span>
           <span id="imgMeta" class="muted small-text mono"></span>
         </div>
 
         <div class="options">
-          <label>色卡数量
+          <label><span data-en="Palette size">色卡数量</span>
             <select id="countSelect">
-              <option value="auto">自动（最多 7 色）</option>
-              <option value="1">1 色</option>
-              <option value="2">2 色</option>
-              <option value="3">3 色</option>
-              <option value="4">4 色</option>
-              <option value="5">5 色</option>
-              <option value="6">6 色</option>
-              <option value="7">7 色</option>
-              <option value="8">8 色</option>
+              <option value="auto" data-en="Auto (up to 7)">自动（最多 7 色）</option>
+              <option value="1" data-en="1 color">1 色</option>
+              <option value="2" data-en="2 colors">2 色</option>
+              <option value="3" data-en="3 colors">3 色</option>
+              <option value="4" data-en="4 colors">4 色</option>
+              <option value="5" data-en="5 colors">5 色</option>
+              <option value="6" data-en="6 colors">6 色</option>
+              <option value="7" data-en="7 colors">7 色</option>
+              <option value="8" data-en="8 colors">8 色</option>
             </select>
           </label>
-          <label>输出语言
+          <label><span data-en="Output language">输出语言</span>
             <select id="langSelect">
-              <option value="zh">中文</option>
+              <option value="zh" data-en="Chinese">中文</option>
               <option value="en">English</option>
-              <option value="bilingual">中文 + 英文前缀</option>
+              <option value="bilingual" data-en="Chinese + English prompt">中文 + 英文前缀</option>
             </select>
           </label>
         </div>
-        <label class="field">图片描述（可选）
-          <textarea id="description" rows="2" maxlength="600" placeholder="例如：雨夜街头的人像，想重点参考光线和色调"></textarea>
+        <label class="field"><span data-en="Image notes (optional)">图片描述（可选）</span>
+          <textarea id="description" rows="2" maxlength="600" placeholder="例如：雨夜街头的人像，想重点参考光线和色调" data-en-placeholder="For example, focus on the soft light and color of the reflections"></textarea>
         </label>
         <div class="actions">
-          <button id="extractBtn" class="primary" type="button" disabled title="快捷键 Ctrl+Enter">提取风格</button>
-          <button id="cancelBtn" type="button" hidden>取消</button>
-          <button id="replaceBtn" class="ghost" type="button" hidden>换一张</button>
+          <button id="extractBtn" class="primary" type="button" disabled title="快捷键 Ctrl+Enter" data-en-title="Shortcut: Ctrl+Enter" data-en="Extract style">提取风格</button>
+          <button id="cancelBtn" type="button" data-en="Cancel" hidden>取消</button>
+          <button id="replaceBtn" class="ghost" type="button" data-en="Replace" hidden>换一张</button>
         </div>
         <p id="status" class="status" role="status" aria-live="polite"></p>
       </section>
 
-      <section class="panel result" aria-label="提取结果">
+      <section class="panel result" aria-label="提取结果" data-en-label="Results">
         <div id="emptyResult" class="empty">
-          <div class="empty-swatches" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-          <p>放入一张参考图，这里会立刻显示<strong>像素实测色卡</strong>和画面测量。</p>
-          <p class="muted">再点「提取风格」，视觉模型会结合这些实测数据写出风格卡和生图提示词。</p>
+          <button id="sampleBtn" type="button" class="sample">
+            <img id="sampleImage" src="sample.svg" alt="" width="240" height="164" />
+            <span data-en="Try a sample image">试用示例图</span>
+          </button>
+          <p><strong data-en="Get a palette from real pixels. No model needed.">从像素提取色卡，无需配置模型。</strong></p>
+          <p class="muted" data-en="Choose a reference or try the sample. You can edit the colors and write a prompt yourself, or use a vision model to describe the style.">上传参考图或试用示例图。你可以手动调整色卡、填写提示词，也可以用视觉模型提取风格。</p>
         </div>
 
         <div id="resultBody" hidden>
           <section class="block">
             <div class="block-head">
-              <h2>色卡</h2>
-              <span id="paletteSource" class="badge">像素实测</span>
+              <h2 data-en="Palette">色卡</h2>
+              <span id="paletteSource" class="badge"></span>
               <span class="spacer"></span>
-              <button id="addColorBtn" class="ghost small" type="button">+ 添加颜色</button>
-              <input id="addColorInput" type="color" value="#4a6fa5" aria-label="选择要添加的颜色" hidden />
-              <button id="resetPaletteBtn" class="ghost small" type="button">恢复自动色卡</button>
+              <button id="addColorBtn" class="ghost small" type="button" data-en="+ Add color">+ 添加颜色</button>
+              <input id="addColorInput" type="color" value="#4a6fa5" aria-label="选择要添加的颜色" data-en-label="Choose a color to add" hidden />
+              <button id="resetPaletteBtn" class="ghost small" type="button" data-en="Reset palette">恢复自动色卡</button>
             </div>
             <ul id="palette" class="palette"></ul>
             <div class="candidates">
-              <span class="muted cand-label">候选色</span>
+              <span class="muted cand-label" data-en="Candidates">候选色</span>
               <div id="candidateList" class="candidate-list"></div>
             </div>
           </section>
 
           <section class="block">
             <div class="block-head">
-              <h2>画面测量</h2>
-              <span class="muted small-text">根据原图像素采样估算</span>
+              <h2 data-en="Image measurements">画面测量</h2>
+              <span class="muted small-text" data-en="Estimated from sampled pixels">根据原图像素采样估算</span>
             </div>
             <div id="stats" class="stats"></div>
-            <div class="bar-label muted">色彩面积分布</div>
+            <div class="bar-label muted" data-en="Color coverage">色彩面积分布</div>
             <div id="areaBar" class="area-bar"></div>
-            <div class="bar-label muted">明暗分布</div>
+            <div class="bar-label muted" data-en="Tonal distribution">明暗分布</div>
             <div id="toneBar" class="tone-bar"></div>
           </section>
 
           <section id="cardBlock" class="block" hidden>
             <div class="block-head">
-              <h2>风格卡</h2>
+              <h2 data-en="Style card">风格卡</h2>
               <span id="modelBadge" class="badge"></span>
               <span class="spacer"></span>
-              <button id="clearCardBtn" class="ghost small" type="button">收起并清空</button>
+              <button id="clearCardBtn" class="ghost small" type="button" data-en="Clear card">收起并清空</button>
             </div>
             <div class="card-grid">
-              <label class="field wide">风格名称<input id="f-name" maxlength="60" placeholder="例如：雾青暖晕印象派" /></label>
-              <label class="field">分类
+              <label class="field wide"><span data-en="Style name">风格名称</span>
+                <input id="f-name" maxlength="60" placeholder="例如：雾青暖晕印象派" data-en-placeholder="e.g. Misty harbor at dawn" />
+              </label>
+              <label class="field"><span data-en="Category">分类</span>
                 <select id="f-category">
-                  <option>真人摄影</option>
-                  <option>2D 绘制与动画</option>
-                  <option>3D / CG</option>
-                  <option>特殊与混合媒介</option>
+                  <option value="真人摄影" data-en="Photography">真人摄影</option>
+                  <option value="2D 绘制与动画" data-en="2D illustration and animation">2D 绘制与动画</option>
+                  <option value="3D / CG" data-en="3D / CG">3D / CG</option>
+                  <option value="特殊与混合媒介" data-en="Mixed media">特殊与混合媒介</option>
                 </select>
               </label>
-              <label class="field">子分类<input id="f-subcategory" maxlength="60" placeholder="例如：印象派油画" /></label>
-              <label class="field wide">风格前缀（可直接拼进生图提示词）<textarea id="f-prefix" rows="3" placeholder="用逗号分隔可迁移的媒介、光线、色调、笔触与质感描述"></textarea></label>
-              <label id="prefixEnField" class="field wide" hidden>英文前缀<textarea id="f-prefixEn" rows="3" placeholder="Comma-separated English style prompt phrases"></textarea></label>
-              <label class="field wide">观察依据<textarea id="f-descriptor" rows="2"></textarea></label>
-              <label class="field">适用场景<textarea id="f-suitableFor" rows="2"></textarea></label>
-              <label class="field">变化建议<textarea id="f-variation" rows="2"></textarea></label>
+              <label class="field"><span data-en="Technique">子分类</span>
+                <input id="f-subcategory" maxlength="60" placeholder="例如：印象派油画" data-en-placeholder="e.g. Impressionist oil painting" />
+              </label>
+              <label class="field wide"><span data-en="Style prefix for image prompts">风格前缀（可直接拼进生图提示词）</span>
+                <textarea id="f-prefix" rows="3" placeholder="用逗号分隔可迁移的媒介、光线、色调、笔触与质感描述" data-en-placeholder="Describe the medium, light, color and texture in comma-separated phrases"></textarea>
+              </label>
+              <label id="prefixEnField" class="field wide" hidden><span data-en="English prefix">英文前缀</span>
+                <textarea id="f-prefixEn" rows="3" placeholder="Comma-separated English style prompt phrases"></textarea>
+              </label>
+              <label class="field wide"><span data-en="Observations">观察依据</span><textarea id="f-descriptor" rows="2"></textarea></label>
+              <label class="field"><span data-en="Suitable for">适用场景</span><textarea id="f-suitableFor" rows="2"></textarea></label>
+              <label class="field"><span data-en="Variation">变化建议</span><textarea id="f-variation" rows="2"></textarea></label>
             </div>
           </section>
 
           <section class="block">
             <div class="block-head">
-              <h2>生图提示词</h2>
-              <div id="promptLang" class="seg" role="group" aria-label="提示词语言">
-                <button type="button" data-lang="zh">中文</button>
+              <h2 data-en="Image prompt">生图提示词</h2>
+              <div id="promptLang" class="seg" role="group" aria-label="提示词语言" data-en-label="Prompt language">
+                <button type="button" data-lang="zh" data-en="Chinese">中文</button>
                 <button type="button" data-lang="en">English</button>
               </div>
               <span class="spacer"></span>
-              <button id="manualCardBtn" class="ghost small" type="button">手动填写风格卡</button>
-              <button id="copyPromptBtn" class="primary small" type="button">复制提示词</button>
+              <button id="manualCardBtn" class="ghost small" type="button" data-en="Write a style card">手动填写风格卡</button>
+              <button id="copyPromptBtn" class="primary small" type="button" data-en="Copy prompt">复制提示词</button>
             </div>
             <pre id="promptOut" class="prompt-out"></pre>
             <div class="exports">
-              <button id="downloadPngBtn" type="button">下载色卡图</button>
-              <button id="copyJsonBtn" type="button">复制 JSON</button>
-              <button id="downloadJsonBtn" type="button">下载 JSON</button>
-              <button id="copyCssBtn" type="button">复制 CSS 变量</button>
-              <button id="saveHistoryBtn" type="button">存入历史</button>
+              <button id="downloadPngBtn" type="button" data-en="Download PNG">下载色卡图</button>
+              <button id="copyJsonBtn" type="button" data-en="Copy JSON">复制 JSON</button>
+              <button id="downloadJsonBtn" type="button" data-en="Download JSON">下载 JSON</button>
+              <button id="copyCssBtn" type="button" data-en="Copy CSS">复制 CSS 变量</button>
+              <button id="saveHistoryBtn" type="button" data-en="Save to history">存入历史</button>
             </div>
           </section>
         </div>
@@ -175,16 +193,16 @@
     <dialog id="settingsDialog" class="dialog" aria-labelledby="settingsTitle">
       <form id="settingsForm" class="dialog-shell" method="dialog">
         <div class="dialog-head">
-          <h2 id="settingsTitle">模型设置</h2>
-          <button type="button" id="closeSettingsIconBtn" class="icon-btn" aria-label="关闭">×</button>
+          <h2 id="settingsTitle" data-en="Model settings">模型设置</h2>
+          <button type="button" id="closeSettingsIconBtn" class="icon-btn" aria-label="关闭" data-en-label="Close">×</button>
         </div>
         <div class="dialog-body">
-          <p class="muted intro-text">需要支持图片输入的视觉模型。设置只保存在本机，API Key 不会传回页面。</p>
+          <p class="muted intro-text" data-en="Choose a model that accepts images. Settings stay on this computer. The saved API key is not returned to the browser.">需要支持图片输入的视觉模型。设置只保存在本机，API Key 不会传回页面。</p>
           <p id="configPath" class="muted small-text mono path-line"></p>
 
-          <label class="field">接口类型
+          <label class="field"><span data-en="Provider">接口类型</span>
             <select name="provider">
-              <option value="openai">OpenAI 兼容（OpenAI / 通义 / 豆包 / 中转站 / Ollama）</option>
+              <option value="openai" data-en="OpenAI compatible (OpenAI, Qwen, Ollama, proxies)">OpenAI 兼容（OpenAI / 通义 / 豆包 / 中转站 / Ollama）</option>
               <option value="anthropic">Anthropic Claude</option>
               <option value="gemini">Google Gemini</option>
             </select>
@@ -192,43 +210,43 @@
 
           <label class="field">Base URL
             <input name="baseUrl" autocomplete="off" spellcheck="false" />
-            <span id="baseUrlHint" class="small-text muted">填服务商给的 API 地址，通常以 /v1 结尾；只填域名时会自动补上 /v1。</span>
+            <span id="baseUrlHint" class="small-text muted"></span>
           </label>
 
           <div class="field">
             <div class="label-row">
               <label for="apiKeyInput">API Key</label>
-              <button id="clearKeyBtn" class="link-btn" type="button" hidden>清除已保存 Key</button>
+              <button id="clearKeyBtn" class="link-btn" type="button" hidden></button>
             </div>
             <div class="row">
               <input id="apiKeyInput" name="apiKey" type="password" autocomplete="off" spellcheck="false" />
-              <button id="toggleKeyBtn" type="button" class="subtle-btn">显示</button>
+              <button id="toggleKeyBtn" type="button" class="subtle-btn" data-en="Show">显示</button>
             </div>
           </div>
 
           <div class="field">
-            <label for="modelInput">模型</label>
+            <label for="modelInput" data-en="Model">模型</label>
             <div class="row">
-              <input id="modelInput" name="model" autocomplete="off" spellcheck="false" placeholder="例如 gpt-4o，或点击右侧获取列表" />
-              <button id="loadModelsBtn" type="button">获取列表</button>
+              <input id="modelInput" name="model" autocomplete="off" spellcheck="false" placeholder="例如 gpt-4o，或点击右侧获取列表" data-en-placeholder="Model ID, e.g. gpt-4o" />
+              <button id="loadModelsBtn" type="button" data-en="List models">获取列表</button>
             </div>
             <div id="modelPicker" class="model-picker" hidden>
               <div class="model-picker-head">
                 <span id="modelPickerTitle" class="small-text muted"></span>
-                <button id="closeModelPickerBtn" type="button" class="link-btn">收起</button>
+                <button id="closeModelPickerBtn" type="button" class="link-btn" data-en="Hide">收起</button>
               </div>
               <div id="modelChips" class="model-chips"></div>
             </div>
           </div>
 
           <label class="field">Temperature
-            <input name="temperature" type="number" min="0" max="2" step="0.1" placeholder="留空则使用模型默认值（默认 0.3）" />
+            <input name="temperature" type="number" min="0" max="2" step="0.1" placeholder="留空则使用模型默认值（默认 0.3）" data-en-placeholder="Leave blank for the model default" />
           </label>
         </div>
         <p id="settingsError" class="form-feedback" role="alert" hidden></p>
         <div class="dialog-foot">
-          <button type="button" id="closeSettingsBtn">取消</button>
-          <button id="saveSettingsBtn" type="submit" class="primary">保存设置</button>
+          <button type="button" id="closeSettingsBtn" data-en="Cancel">取消</button>
+          <button id="saveSettingsBtn" type="submit" class="primary" data-en="Save settings">保存设置</button>
         </div>
       </form>
     </dialog>
@@ -236,29 +254,29 @@
     <dialog id="apiGuide" class="dialog" aria-labelledby="apiTitle">
       <div class="dialog-shell">
         <div class="dialog-head">
-          <h2 id="apiTitle">调用 StyleCard API</h2>
-          <button type="button" id="closeApiBtn" class="icon-btn" aria-label="关闭">×</button>
+          <h2 id="apiTitle" data-en="Coco StyleCard API">调用 Coco StyleCard API</h2>
+          <button type="button" id="closeApiBtn" class="icon-btn" aria-label="关闭" data-en-label="Close">×</button>
         </div>
         <div class="dialog-body api-guide-body">
-          <p class="intro-text">在调用端设置 <code>STYLECARD_API_TOKEN</code>，使用服务器配置的独立令牌，不是登录密码或模型 Key。</p>
-          <label class="field">接口
+          <p class="intro-text" id="apiAccess"></p>
+          <label class="field"><span data-en="Endpoint">接口</span>
             <select id="apiMethod">
-              <option value="palette">POST /v1/palette · 仅取色</option>
-              <option value="extract">POST /v1/extract · 调用模型提取风格</option>
+              <option value="palette" data-en="POST /v1/palette · Palette only">POST /v1/palette · 仅取色</option>
+              <option value="extract" data-en="POST /v1/extract · With model">POST /v1/extract · 调用模型提取风格</option>
             </select>
           </label>
           <pre class="prompt-out" id="apiExample"></pre>
-          <p class="muted small-text">直接发送图片二进制，最多 20 MiB、2400 万像素。示例使用 Bash 和当前目录下的 reference.jpg。</p>
+          <p class="muted small-text" data-en="Send raw image bytes, up to 20 MiB and 24 megapixels. This Bash example reads reference.jpg from the current directory.">直接发送图片二进制，最多 20 MiB、2400 万像素。示例使用 Bash 和当前目录下的 reference.jpg。</p>
           <dl class="api-params">
-            <dt>count</dt><dd>auto 或 1–8，候选色不足时不凑数</dd>
+            <dt>count</dt><dd data-en="auto or 1–8, limited by available colors">auto 或 1–8，候选色不足时不凑数</dd>
             <dt>language</dt><dd>zh / en / bilingual</dd>
             <dt>format</dt><dd>json / png</dd>
-            <dt>description</dt><dd>图片描述，仅用于风格提取</dd>
+            <dt>description</dt><dd data-en="Optional image notes for style extraction">图片描述，仅用于风格提取</dd>
           </dl>
         </div>
         <div class="dialog-foot">
-          <a href="/openapi.json" download="stylecard.openapi.json">OpenAPI JSON</a>
-          <button id="copyApiBtn" class="primary" type="button">复制示例</button>
+          <a href="/openapi.json" download="coco-stylecard.openapi.json">OpenAPI JSON</a>
+          <button id="copyApiBtn" class="primary" type="button" data-en="Copy example">复制示例</button>
         </div>
       </div>
     </dialog>
@@ -266,13 +284,13 @@
     <dialog id="historyDialog" class="dialog wide-dialog" aria-labelledby="historyTitle">
       <div class="dialog-shell">
         <div class="dialog-head">
-          <h2 id="historyTitle">历史记录</h2>
+          <h2 id="historyTitle" data-en="History">历史记录</h2>
           <span class="spacer"></span>
-          <button id="clearHistoryBtn" class="ghost small" type="button">清空</button>
-          <button id="closeHistoryBtn" class="icon-btn" type="button" aria-label="关闭">×</button>
+          <button id="clearHistoryBtn" class="ghost small" type="button" data-en="Clear all">清空</button>
+          <button id="closeHistoryBtn" class="icon-btn" type="button" aria-label="关闭" data-en-label="Close">×</button>
         </div>
         <div class="dialog-body">
-          <p id="historyEmpty" class="muted">还没有记录。提取风格或点「存入历史」后会保存在当前浏览器里。</p>
+          <p id="historyEmpty" class="muted" data-en="No entries yet. Extract a style or choose Save to history to keep a card in this browser.">还没有记录。提取风格或点「存入历史」后会保存在当前浏览器里。</p>
           <ul id="historyList" class="history-list"></ul>
         </div>
       </div>

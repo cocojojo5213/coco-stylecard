@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
+from .i18n import tr
 from .providers import DEFAULT_BASE_URLS
 
 DEFAULTS = {"provider": "openai", "baseUrl": "", "apiKey": "", "model": "", "temperature": 0.3}
@@ -64,7 +65,7 @@ def save_config(cfg: dict) -> None:
 def mask_key(key: str) -> str:
     if not key:
         return ""
-    return f"{key[:3]}…{key[-4:]}" if len(key) > 12 else "已保存"
+    return f"{key[:3]}…{key[-4:]}" if len(key) > 12 else tr("已保存", "Saved")
 
 
 def public_settings(cfg: dict) -> dict:
@@ -86,14 +87,14 @@ def apply_settings(changes: dict, current: dict) -> dict:
     nxt = dict(current)
     if "provider" in changes:
         if changes["provider"] not in DEFAULT_BASE_URLS:
-            raise SettingsError("不支持的接口类型")
+            raise SettingsError(tr("不支持的接口类型", "Unsupported provider."))
         nxt["provider"] = changes["provider"]
     if "baseUrl" in changes:
         url = str(changes["baseUrl"] or "").strip().rstrip("/")
         if url:
             parsed = urlparse(url)
             if parsed.scheme not in ("http", "https") or not parsed.netloc:
-                raise SettingsError("Base URL 需要以 http:// 或 https:// 开头")
+                raise SettingsError(tr("Base URL 需要以 http:// 或 https:// 开头", "Base URL must start with http:// or https://."))
         nxt["baseUrl"] = url
     if "model" in changes:
         nxt["model"] = str(changes["model"] or "").strip()[:200]
@@ -105,9 +106,9 @@ def apply_settings(changes: dict, current: dict) -> dict:
             try:
                 t = float(t)
             except (TypeError, ValueError):
-                raise SettingsError("temperature 需要是 0 到 2 之间的数字") from None
+                raise SettingsError(tr("temperature 需要是 0 到 2 之间的数字", "Temperature must be a number from 0 to 2.")) from None
             if not 0 <= t <= 2:
-                raise SettingsError("temperature 需要在 0 到 2 之间")
+                raise SettingsError(tr("temperature 需要在 0 到 2 之间", "Temperature must be between 0 and 2."))
             nxt["temperature"] = t
     key = changes.get("apiKey")
     if isinstance(key, str) and key.strip():

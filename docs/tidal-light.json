@@ -1,0 +1,36 @@
+{
+  "name": "Tidal Light",
+  "category": "2D illustration and animation",
+  "subcategory": "Screen print",
+  "descriptor": "Flat, overlapping planes and broken highlights create depth without gradients.",
+  "suitableFor": "Travel prints, book covers",
+  "variation": "Shift the teal layers toward indigo.",
+  "prefix": "Layered screen print, crisp silhouettes, broad shapes in muted teal and warm ivory, one vermilion accent, fine paper grain",
+  "palette": [
+    {
+      "role": "main",
+      "hex": "#F4E7C7",
+      "share": 0.25553
+    },
+    {
+      "role": "secondary",
+      "hex": "#568486",
+      "share": 0.24292
+    },
+    {
+      "role": "secondary 2",
+      "hex": "#ADC5B8",
+      "share": 0.19624
+    },
+    {
+      "role": "shadow",
+      "hex": "#183948",
+      "share": 0.11147
+    },
+    {
+      "role": "accent",
+      "hex": "#DE7041",
+      "share": 0.10049
+    }
+  ]
+}

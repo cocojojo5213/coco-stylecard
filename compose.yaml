@@ -8,8 +8,7 @@ services:
     ports:
       - "127.0.0.1:${STYLECARD_PORT:-8000}:8000"
     environment:
-      STYLECARD_WEB_PASSWORD: "${STYLECARD_WEB_PASSWORD:?Set a private web password in .env}"
-      STYLECARD_API_TOKEN: "${STYLECARD_API_TOKEN:?Set a separate API token in .env}"
+      STYLECARD_API_TOKEN: "${STYLECARD_API_TOKEN:-}"
       STYLECARD_PUBLIC_URL: "${STYLECARD_PUBLIC_URL:-}"
       STYLECARD_PROVIDER: "${STYLECARD_PROVIDER:-openai}"
       STYLECARD_BASE_URL: "${STYLECARD_BASE_URL:-}"

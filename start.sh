@@ -1,5 +1,5 @@
 #!/bin/sh
-# StyleCard launcher for macOS / Linux: creates .venv on first run, then opens the web UI.
+# Coco StyleCard launcher for macOS / Linux: creates .venv on first run, then opens the web UI.
 set -e
 cd "$(dirname "$0")"
 PY="${PYTHON:-python3}"

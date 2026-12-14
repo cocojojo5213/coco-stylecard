@@ -50,6 +50,18 @@ class CliTest(unittest.TestCase):
         self.assertIn("色卡：主色", out)
         self.assertEqual(sorted(p.name for p in out_dir.iterdir()), ["a.palette.png", "b.palette.png"])
 
+    def test_english_palette_uses_the_same_measured_colors(self):
+        options = ("palette", str(self.dir / "a.png"), "-n", "3", "--json")
+        code, out, err = run(*options, "--lang", "en")
+        self.assertEqual(code, 0, err)
+        en = json.loads(out)
+        zh = json.loads(run(*options)[1])
+        self.assertEqual([p["role"] for p in en["palette"]], ["main", "secondary", "accent"])
+        self.assertEqual([p["hex"] for p in en["palette"]], [p["hex"] for p in zh["palette"]])
+        self.assertEqual(en["stats"], zh["stats"])
+        self.assertTrue(all(label.isascii() for label in en["labels"].values()))
+        self.assertEqual(zh["palette"][0]["role"], "主色")
+
     def test_palette_batch_continues_after_damaged_image(self):
         (self.dir / "0.png").write_bytes(b"broken")
         code, out, err = run("palette", str(self.dir), "--json")

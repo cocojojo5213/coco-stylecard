@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "stylecard"
+name = "coco-stylecard"
 description = "Extract reusable visual styles and pixel-accurate color palettes from reference images."
 readme = "README.md"
 license = "MIT"
@@ -19,13 +19,14 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/cocojojo5213/stylecard"
+Homepage = "https://github.com/cocojojo5213/coco-stylecard"
 
 [project.optional-dependencies]
 server = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1"]
 test = ["httpx>=0.27,<1"]
 
 [project.scripts]
+coco-stylecard = "stylecard.cli:main"
 stylecard = "stylecard.cli:main"
 
 [tool.setuptools]

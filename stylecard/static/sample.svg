@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="500" viewBox="0 0 440 500">
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="900" viewBox="0 54 440 300">
   <defs>
     <pattern id="grain" width="4" height="4" patternUnits="userSpaceOnUse">
       <path d="M0 0h1v1H0zM2 2h1v1H2z" fill="#183948" opacity=".14"/>
@@ -6,9 +6,8 @@
     <pattern id="waves" width="104" height="24" patternUnits="userSpaceOnUse">
       <path d="M0 10h34m24 6h38M-5 21h9m35-16h15" stroke="#f4e7c7" stroke-width="1.2" opacity=".66"/>
     </pattern>
-    <clipPath id="scene"><rect width="440" height="452"/></clipPath>
   </defs>
-  <g clip-path="url(#scene)">
+  <g>
     <path fill="#f4e7c7" d="M0 0h440v452H0z"/>
     <circle cx="289" cy="163" r="78" fill="#de7041"/>
     <path d="M211 159h116m-99 10h156m-180 27h53m-20 10h120" fill="none" stroke="#f4e7c7" stroke-width="2"/>
@@ -24,9 +23,4 @@
     <path d="M69 85q13-5 21 5 3-13 21-17M130 111q9-5 18 2 4-9 16-10" fill="none" stroke="#183948" stroke-width="2.5"/>
     <path fill="url(#grain)" d="M0 0h440v452H0z"/>
   </g>
-  <path fill="#183948" d="M0 452h88v48H0z"/>
-  <path fill="#568486" d="M88 452h88v48H88z"/>
-  <path fill="#adc5b8" d="M176 452h88v48h-88z"/>
-  <path fill="#f4e7c7" d="M264 452h88v48h-88z"/>
-  <path fill="#de7041" d="M352 452h88v48h-88z"/>
 </svg>

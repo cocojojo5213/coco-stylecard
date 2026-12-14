@@ -1,3 +1,4 @@
-"""StyleCard: extract reusable visual styles and pixel-accurate color palettes from reference images."""
+"""Coco StyleCard: extract reusable visual styles and color palettes from reference images."""
 
+BRAND = "Coco StyleCard"
 __version__ = "0.1.0"

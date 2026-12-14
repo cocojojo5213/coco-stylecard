@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .i18n import tr
+
 MERGE_DE = 0.04
 DISTINCT_STEPS = (0.08, 0.06, 0.045, 0.03, 0.0)
 MAX_CANDIDATES = 14
@@ -173,7 +175,7 @@ def build_histogram(rgba, alpha_threshold: int = 128) -> Histogram:
         px = px[px[:, 3] >= alpha_threshold]
     rgb = px[:, :3].astype(np.int64)
     if not len(rgb):
-        raise ValueError("图片没有可分析的不透明像素")
+        raise ValueError(tr("图片没有可分析的不透明像素", "The image has no visible pixels to analyze."))
     key = ((rgb[:, 0] >> 3) << 10) | ((rgb[:, 1] >> 3) << 5) | (rgb[:, 2] >> 3)
     count = np.bincount(key, minlength=32768)
     sums = np.stack([np.bincount(key, weights=rgb[:, i], minlength=32768) for i in range(3)], axis=1)
@@ -286,8 +288,16 @@ def measure(hist: Histogram) -> dict:
     }
 
 
-def describe_stats(s: dict) -> dict:
-    """Human-readable (Chinese) labels for the measurements; shared by the UI and the prompt."""
+_LABELS_EN = {
+    "偏暗": "Dark", "适中": "Mid-key", "偏亮": "Bright",
+    "低反差": "Low contrast", "中等反差": "Medium contrast", "高反差": "High contrast",
+    "近黑白": "Monochrome", "低饱和": "Low saturation", "中等饱和": "Medium saturation", "高饱和": "High saturation",
+    "近中性": "Neutral", "偏暖": "Warm", "偏冷": "Cool", "冷暖均衡": "Balanced",
+}
+
+
+def describe_stats(s: dict, language: str = "zh") -> dict:
+    """Human-readable labels shared by measurements, exports and model prompts."""
     brightness = "偏暗" if s["mean_l"] < 0.4 else "偏亮" if s["mean_l"] > 0.72 else "适中"
     contrast = "低反差" if s["contrast"] < 0.3 else "高反差" if s["contrast"] > 0.55 else "中等反差"
     c = s["mean_c"]
@@ -300,7 +310,15 @@ def describe_stats(s: dict) -> dict:
         temperature = "偏冷"
     else:
         temperature = "冷暖均衡"
-    return {"brightness": brightness, "contrast": contrast, "saturation": saturation, "temperature": temperature}
+    labels = {"brightness": brightness, "contrast": contrast, "saturation": saturation, "temperature": temperature}
+    if language == "en":
+        return {key: _LABELS_EN[value] for key, value in labels.items()}
+    return labels
+
+
+def measurement_line(stats: dict, language: str = "zh") -> str:
+    labels = describe_stats(stats, language)
+    return ("" if language == "en" else "明度") + " · ".join(labels.values())
 
 
 def _vivid_core(lab: np.ndarray, count: np.ndarray, keep: float = 0.4) -> np.ndarray:

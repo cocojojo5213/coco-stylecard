@@ -10,7 +10,7 @@ from PIL import Image
 from . import providers
 from .color import Analysis, analyze, describe_stats, select_palette
 from .imaging import analysis_pixels, jpeg_base64, open_image, preview_image
-from .prompt import build_repair_request, build_request, normalize_card, parse_model_json
+from .prompt import build_repair_request, build_request, localized_palette, normalize_card, parse_model_json
 
 
 @dataclass
@@ -29,16 +29,16 @@ class Reference:
             self._model_image = jpeg_base64(self.preview)
         return self._model_image
 
-    def summary(self, count="auto") -> dict:
+    def summary(self, count="auto", language: str = "zh") -> dict:
         """JSON-friendly result of the local analysis."""
         a = self.analysis
         return {
             "width": self.width,
             "height": self.height,
             "candidates": [c.to_dict() for c in a.candidates],
-            "palette": select_palette(a.candidates, count),
+            "palette": localized_palette(select_palette(a.candidates, count), language),
             "stats": {k: round(v, 4) for k, v in a.stats.items()},
-            "labels": describe_stats(a.stats),
+            "labels": describe_stats(a.stats, language),
         }
 
 

@@ -20,7 +20,7 @@ if HOSTED:
     from stylecard.hosted import create_app
 
 
-@unittest.skipUnless(HOSTED, "install .[server,test] for the private server suite")
+@unittest.skipUnless(HOSTED, "install .[server,test] for the hosted server suite")
 class HostedTest(unittest.IsolatedAsyncioTestCase):
     origin = "https://style.example.com"
 
@@ -39,14 +39,12 @@ class HostedTest(unittest.IsolatedAsyncioTestCase):
         Upstream.calls.clear()
         self.addCleanup(Upstream.replies.clear)
         self.env = {
-            "STYLECARD_WEB_PASSWORD": secrets.token_urlsafe(),
-            "STYLECARD_API_TOKEN": secrets.token_urlsafe(),
             "STYLECARD_PUBLIC_URL": self.origin,
             "STYLECARD_BASE_URL": f"http://127.0.0.1:{self.provider.server_port}",
             "STYLECARD_MODEL": "vision-a",
             "STYLECARD_API_KEY": secrets.token_urlsafe(),
         }
-        self.api_headers = {"Authorization": "Bearer " + self.env["STYLECARD_API_TOKEN"], "Content-Type": "image/png"}
+        self.api_headers = {"Content-Type": "image/png"}
         self.web_headers = {"Origin": self.origin}
         self.client = self.new_client()
 
@@ -57,34 +55,56 @@ class HostedTest(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(client.aclose)
         return client
 
-    async def login(self):
-        result = await self.client.post("/api/login", headers=self.web_headers,
-                                        json={"password": self.env["STYLECARD_WEB_PASSWORD"]})
+    async def test_zero_config_workspace_and_api(self):
+        with patch.dict(os.environ, {}, clear=True):
+            app = create_app()
+        async with httpx.AsyncClient(base_url="http://127.0.0.1:8000", transport=httpx.ASGITransport(app)) as client:
+            home = await client.get("/")
+            self.assertEqual(home.status_code, 200)
+            self.assertIn('id="dropzone"', home.text)
+            self.assertNotIn("set-cookie", home.headers)
+            for asset in ("app.js", "i18n.js", "sample.svg"):
+                self.assertEqual((await client.get("/" + asset)).status_code, 200)
+            result = await client.post("/v1/palette", headers=self.api_headers, content=self.image)
+            self.assertEqual(result.status_code, 200)
+            schema = (await client.get("/openapi.json")).json()
+            self.assertEqual(schema["info"]["title"], "Coco StyleCard")
+            self.assertNotIn("security", schema["paths"]["/v1/palette"]["post"])
+        self.assertEqual(Upstream.calls, [])
+
+    async def test_optional_token_applies_only_to_programmatic_api(self):
+        token = secrets.token_urlsafe()
+        client = self.new_client(STYLECARD_API_TOKEN=token)
+        self.assertEqual((await client.get("/")).status_code, 200)
+        settings = await client.get("/api/settings")
+        self.assertTrue(settings.json()["apiTokenRequired"])
+        self.assertNotIn(token, settings.text)
+        schema = (await client.get("/openapi.json")).json()
+        self.assertTrue(schema["paths"]["/v1/palette"]["post"]["security"])
+        for path in ("/v1/palette", "/v1/extract"):
+            self.assertEqual((await client.post(path, content=self.image)).status_code, 401)
+        headers = {**self.api_headers, "Authorization": "Bearer " + token}
+        result = await client.post("/v1/palette", headers=headers, content=self.image)
         self.assertEqual(result.status_code, 200)
-        self.assertIn("HttpOnly", result.headers["set-cookie"])
-        self.assertIn("Secure", result.headers["set-cookie"])
+        self.assertEqual(Upstream.calls, [])
 
-    def test_no_shared_or_default_login(self):
-        for value in ("", self.env["STYLECARD_WEB_PASSWORD"]):
-            with self.assertRaises(RuntimeError):
-                self.new_client(STYLECARD_API_TOKEN=value)
-
-    async def test_workspace_login_read_only_settings_and_logout(self):
-        self.assertEqual((await self.client.get("/")).headers["location"], "/login")
-        self.assertEqual((await self.client.get("/api/settings")).status_code, 401)
-        await self.login()
-        self.assertEqual((await self.client.get("/")).status_code, 200)
+    async def test_settings_remain_read_only(self):
         settings = (await self.client.get("/api/settings")).json()
-        self.assertEqual(settings, {"hosted": True, "provider": "openai", "model": "vision-a", "modelReady": True})
+        self.assertEqual(settings, {"hosted": True, "provider": "openai", "model": "vision-a",
+                                    "modelReady": True, "apiTokenRequired": False})
         for path in ("/api/settings", "/api/models"):
             result = await self.client.post(path, headers=self.web_headers, json={})
             self.assertEqual(result.status_code, 404)
-        self.assertEqual((await self.client.post("/api/logout", headers=self.web_headers)).status_code, 200)
-        self.assertTrue((await self.client.get("/api/settings")).json()["loginRequired"])
+        self.assertEqual(Upstream.calls, [])
+
+    async def test_unrelated_web_origins_cannot_submit_an_image(self):
+        for path in ("/api/analyze", "/v1/extract"):
+            response = await self.client.post(path, headers={"Origin": "https://other.example.com"}, content=self.image)
+            self.assertEqual(response.status_code, 403)
+        self.assertEqual((await self.client.post("/api/analyze", content=self.image)).status_code, 403)
         self.assertEqual(Upstream.calls, [])
 
     async def test_browser_can_edit_and_export_without_model(self):
-        await self.login()
         headers = {**self.web_headers, "Content-Type": "image/png"}
         data = (await self.client.post("/api/analyze", headers=headers, content=self.image)).json()
         body = {"id": data["id"], "count": 3}
@@ -99,19 +119,37 @@ class HostedTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(image.width, 1600)
         self.assertEqual(Upstream.calls, [])
 
-    async def test_api_is_stateless_and_separate_from_web_login(self):
-        await self.login()
-        self.assertEqual((await self.client.post("/v1/palette", content=self.image)).status_code, 401)
-        await self.client.post("/api/logout", headers=self.web_headers)
+    async def test_api_is_stateless(self):
         result = await self.client.post("/v1/palette?count=3&language=en", headers=self.api_headers, content=self.image)
         self.assertEqual(result.status_code, 200)
         data = result.json()
         self.assertNotIn("id", data)
         self.assertEqual(len(data["palette"]), 3)
+        self.assertEqual(data["palette"][0]["role"], "main")
+        self.assertTrue(all(label.isascii() for label in data["labels"].values()))
         self.assertTrue(data["prompt"].startswith("Color palette: main"))
         schema = (await self.client.get("/openapi.json", headers=self.api_headers)).json()
         self.assertEqual(set(schema["paths"]), {"/v1/palette", "/v1/extract"})
         self.assertEqual(Upstream.calls, [])
+
+    async def test_english_output_normalizes_model_categories_and_roles(self):
+        Upstream.replies.append(json.dumps({**GOOD, "name": "Woodcut", "prefix": "flat blocks of ink"}))
+        response = await self.client.post("/v1/extract?language=en&count=4", headers=self.api_headers, content=self.image)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["card"]["category"], "2D illustration and animation")
+        self.assertTrue(data["prompt"].startswith("flat blocks of ink\nColor palette: main"))
+        self.assertEqual([p["role"] for p in data["palette"][:3]], ["main", "paper white", "accent"])
+
+    async def test_browser_error_language_is_independent_of_model_output(self):
+        async def submit(language):
+            headers = {**self.web_headers, **self.api_headers, "Accept-Language": language}
+            result = await self.client.post("/api/analyze", headers=headers, content=b"not an image")
+            self.assertEqual(result.status_code, 400)
+            return result.json()["error"]
+
+        self.assertIn("Cannot read", await submit("en-US"))
+        self.assertIn("无法读取", await submit("zh-CN"))
 
     async def test_extract_uses_server_model_and_returns_bilingual_prompt(self):
         Upstream.replies.append(json.dumps({**GOOD, "prefix_en": "flat shapes"}))

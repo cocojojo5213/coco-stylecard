@@ -9,6 +9,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from .i18n import tr
+
 ANALYSIS_MAX = 360
 PREVIEW_MAX = 1536
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".avif"}
@@ -19,11 +21,13 @@ def open_image(source, *, max_pixels: int | None = None) -> Image.Image:
     try:
         with Image.open(io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else source) as original:
             if max_pixels is not None and original.width * original.height > max_pixels:
-                raise ValueError(f"图片尺寸过大，请缩小至 {max_pixels:,} 像素以内")
+                raise ValueError(tr(f"图片尺寸过大，请缩小至 {max_pixels:,} 像素以内",
+                                    f"Resize the image to at most {max_pixels:,} pixels."))
             img = ImageOps.exif_transpose(original)
             img.load()
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError, SyntaxError) as err:
-        raise ValueError("无法读取这张图片，请换成 JPG、PNG 或 WebP 格式") from err
+        raise ValueError(tr("无法读取这张图片，请换成 JPG、PNG 或 WebP 格式",
+                            "Cannot read this image. Try a JPEG, PNG or WebP file.")) from err
     return img
 
 
@@ -83,5 +87,5 @@ def find_images(paths, recursive: bool = False) -> list[Path]:
         elif p.is_file():
             found.append(p)
         else:
-            raise FileNotFoundError(f"找不到文件或文件夹：{raw}")
+            raise FileNotFoundError(tr(f"找不到文件或文件夹：{raw}", f"File or directory not found: {raw}"))
     return found

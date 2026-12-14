@@ -6,8 +6,15 @@ import json
 import re
 
 from .color import Histogram, Swatch, delta_e, describe_stats, hex_to_oklab, locate_color, normalize_hex, select_palette
+from .i18n import tr
 
-CATEGORIES = ("真人摄影", "2D 绘制与动画", "3D / CG", "特殊与混合媒介")
+CATEGORY_EN = {
+    "真人摄影": "Photography",
+    "2D 绘制与动画": "2D illustration and animation",
+    "3D / CG": "3D / CG",
+    "特殊与混合媒介": "Mixed media",
+}
+CATEGORIES = tuple(CATEGORY_EN)
 LANGUAGES = ("zh", "en", "bilingual")
 
 _EXAMPLE_ZH = {
@@ -26,7 +33,7 @@ _EXAMPLE_ZH = {
 }
 _EXAMPLE_EN = {
     "name": "Misty Blue Film Street",
-    "category": "真人摄影",
+    "category": "Photography",
     "subcategory": "Documentary film photography",
     "descriptor": "Low-saturation misty blue fills the frame while warm orange point lights add a cool-warm contrast",
     "suitableFor": "City nights, street documentary, moody short films",
@@ -41,7 +48,7 @@ _EXAMPLE_EN = {
 }
 _LANGUAGE_RULES = {
     "zh": "除 category、id、hex 外，所有文字使用简体中文。",
-    "en": "除 category（保持上面列出的中文原文）、id、hex 外，所有文字使用英文（English）。",
+    "en": "Write every text field in English, including the category and color roles.",
     "bilingual": "除 category、id、hex 和 prefix_en 外，所有文字使用简体中文。",
 }
 
@@ -65,6 +72,7 @@ def _example(language: str) -> dict:
 
 
 def build_system_prompt(language: str = "zh", count="auto") -> str:
+    categories = "、".join(CATEGORY_EN.values() if language == "en" else CATEGORIES)
     prefix_en = (
         "- prefix_en：与 prefix 意思一致的英文提示词短语，用逗号分隔，供英文生图模型使用。\n"
         if language == "bilingual"
@@ -87,7 +95,7 @@ def build_system_prompt(language: str = "zh", count="auto") -> str:
 
 ## 输出字段
 - name：4 到 12 个字的风格名。
-- category：从「真人摄影」「2D 绘制与动画」「3D / CG」「特殊与混合媒介」中原样选一个。
+- category：从 {categories} 中原样选一个。
 - subcategory：简短的技法或流派名。
 - descriptor：一句话写出从画面中观察到的依据。
 - suitableFor：适合用这个风格表现的题材或场景。
@@ -191,7 +199,7 @@ def parse_model_json(text: str) -> dict:
             value = value["cards"][0]
         if isinstance(value, dict):
             return value
-    raise ValueError("模型没有返回可以解析的 JSON")
+    raise ValueError(tr("模型没有返回可以解析的 JSON", "The model did not return valid JSON."))
 
 
 def normalize_category(value) -> str:
@@ -251,7 +259,9 @@ def normalize_card(raw: dict, candidates: list[Swatch], hist: Histogram | None =
         "prefixEn": _text(raw, "prefix_en", "prefixEn", "prompt_en"),
     }
     if not card["name"] or not card["prefix"]:
-        raise ValueError("模型返回的风格卡缺少名称或风格前缀")
+        raise ValueError(tr("模型返回的风格卡缺少名称或风格前缀", "The model omitted the style name or prompt prefix."))
+    if language == "en":
+        card["category"] = CATEGORY_EN[card["category"]]
     limit = 7 if count == "auto" else max(1, min(8, int(count)))
     palette: list[dict] = []
     items = raw.get("palette") if isinstance(raw.get("palette"), list) else []
@@ -266,18 +276,17 @@ def normalize_card(raw: dict, candidates: list[Swatch], hist: Histogram | None =
         if len(palette) >= limit:
             break
     if not palette:
-        raise ValueError("模型返回的色卡无法对应到画面中的真实颜色")
+        raise ValueError(tr("模型返回的色卡无法对应到画面中的真实颜色",
+                            "None of the model's colors match the measured palette."))
     # A model can repeat or invent colors. Fill explicit requests locally after validation.
     if count != "auto" and len(palette) < limit:
         for item in select_palette(candidates, limit):
             if any(p["hex"] == item["hex"] for p in palette):
                 continue
-            if language == "en":
-                item["role"] = _english_role(item["role"])
             palette.append(item)
             if len(palette) == limit:
                 break
-    return card, palette
+    return card, localized_palette(palette, language)
 
 
 _ROLE_EN = {
@@ -290,6 +299,9 @@ _ROLE_EN = {
     "高光": "highlight",
     "高光色": "highlight",
     "点缀色": "accent",
+    "纸面留白": "paper white",
+    "肤色": "skin tone",
+    "天空": "sky",
     "取色": "sampled",
     "自定义": "custom",
 }
@@ -300,10 +312,16 @@ def _english_role(role: str) -> str:
     if role.isascii():
         return role
     head = re.split(r"[·・/：:\s]+", role, maxsplit=1)[0]
-    m = re.fullmatch(r"(辅助色|取色|自定义)\s*(\d+)", role)
-    if m:
+    m = re.fullmatch(r"(\S+?)\s*(\d+)", role)
+    if m and m.group(1) in _ROLE_EN:
         return f"{_ROLE_EN[m.group(1)]} {m.group(2)}"
     return _ROLE_EN.get(role) or _ROLE_EN.get(head, "")
+
+
+def localized_palette(palette: list[dict], language: str) -> list[dict]:
+    if language != "en":
+        return palette
+    return [{**p, "role": _english_role(p["role"]) or p["role"]} for p in palette]
 
 
 def palette_line(palette: list[dict], lang: str = "zh") -> str:
