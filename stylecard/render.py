@@ -1,0 +1,159 @@
+"""Renders a shareable palette card: reference image, swatches, style name and prompt."""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+from functools import lru_cache
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+from .color import describe_stats, hex_to_oklab
+
+WIDTH = 1600
+SCALE = 2  # draw at 2x and downsample for smooth edges
+BACKGROUND = (250, 249, 246)
+INK = (31, 35, 40)
+MUTED = (107, 111, 118)
+FAINT = (138, 142, 149)
+
+_FONT_FILES = {
+    "regular": ["msyh.ttc", "PingFang.ttc", "Hiragino Sans GB.ttc", "NotoSansCJK-Regular.ttc",
+                "NotoSansCJKsc-Regular.otf", "NotoSansSC-VF.ttf", "wqy-microhei.ttc", "simhei.ttf", "DejaVuSans.ttf"],
+    "bold": ["msyhbd.ttc", "PingFang.ttc", "Hiragino Sans GB.ttc", "NotoSansCJK-Bold.ttc",
+             "NotoSansCJKsc-Bold.otf", "NotoSansSC-VF.ttf", "wqy-microhei.ttc", "simhei.ttf", "DejaVuSans-Bold.ttf"],
+    "mono": ["consola.ttf", "Menlo.ttc", "SFNSMono.ttf", "DejaVuSansMono.ttf", "LiberationMono-Regular.ttf"],
+}
+_ENV_FONTS = {"regular": "STYLECARD_FONT", "bold": "STYLECARD_FONT_BOLD", "mono": "STYLECARD_FONT_MONO"}
+_TOKEN = re.compile(r"[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]|[^\s\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]+\s*|\s+")
+
+
+def _font_dirs() -> list[Path]:
+    if sys.platform == "win32":
+        windir = Path(os.environ.get("WINDIR", "C:/Windows"))
+        local = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "Windows" / "Fonts"
+        return [windir / "Fonts", local]
+    if sys.platform == "darwin":
+        return [Path("/System/Library/Fonts"), Path("/System/Library/Fonts/Supplemental"),
+                Path("/Library/Fonts"), Path.home() / "Library" / "Fonts"]
+    return [Path("/usr/share/fonts"), Path("/usr/local/share/fonts"), Path.home() / ".local/share/fonts", Path.home() / ".fonts"]
+
+
+@lru_cache(maxsize=None)
+def _font_path(kind: str) -> str | None:
+    override = os.environ.get(_ENV_FONTS[kind])
+    if override and Path(override).is_file():
+        return override
+    dirs = [d for d in _font_dirs() if d.is_dir()]
+    for name in _FONT_FILES[kind]:
+        for d in dirs:
+            if (d / name).is_file():
+                return str(d / name)
+            if sys.platform.startswith("linux"):
+                hit = next(d.rglob(name), None)
+                if hit:
+                    return str(hit)
+    return None
+
+
+@lru_cache(maxsize=64)
+def _font(kind: str, size: int) -> ImageFont.FreeTypeFont:
+    path = _font_path(kind)
+    if path:
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            pass
+    return ImageFont.load_default(size)
+
+
+def _wrap(text: str, font, width: float, max_lines: int) -> list[str]:
+    lines, line = [], ""
+    for token in _TOKEN.findall(text):
+        if font.getlength(line + token) > width and line.strip():
+            lines.append(line.rstrip())
+            line = token.lstrip()
+        else:
+            line += token
+    if line.strip():
+        lines.append(line.rstrip())
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        lines[-1] = _fit(lines[-1] + "…", font, width)
+    return lines
+
+
+def _fit(text: str, font, width: float) -> str:
+    text = str(text)
+    if font.getlength(text) <= width:
+        return text
+    while text and font.getlength(text + "…") > width:
+        text = text[:-1]
+    return text + "…"
+
+
+def _share(v: float) -> str:
+    if v >= 0.1:
+        return f"{v * 100:.0f}%"
+    return f"{v * 100:.1f}%" if v >= 0.001 else ""
+
+
+def render_card(image: Image.Image, palette: list[dict], card: dict | None = None, stats: dict | None = None) -> Image.Image:
+    s = SCALE
+    w, pad = WIDTH * s, 72 * s
+    inner = w - 2 * pad
+    k = min(inner / image.width, 860 * s / image.height, 1.5 * s)
+    img_w, img_h = round(image.width * k), round(image.height * k)
+    f_title, f_sub, f_body = _font("bold", 52 * s), _font("regular", 28 * s), _font("regular", 30 * s)
+    f_role, f_hex, f_small = _font("bold", 28 * s), _font("mono", 26 * s), _font("regular", 24 * s)
+    prefix_lines = _wrap(card["prefix"], f_body, inner, 4) if card and card.get("prefix") else []
+    sw_h = 220 * s
+    height = pad + img_h + 64 * s + 66 * s + 70 * s + sw_h + 118 * s
+    height += (24 * s + len(prefix_lines) * 46 * s) if prefix_lines else 0
+    height += 64 * s + pad
+
+    canvas = Image.new("RGB", (w, height), BACKGROUND)
+    draw = ImageDraw.Draw(canvas)
+    x0, y = (w - img_w) // 2, pad
+    mask = Image.new("L", (img_w, img_h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, img_w - 1, img_h - 1), radius=20 * s, fill=255)
+    canvas.paste(image.convert("RGB").resize((img_w, img_h), Image.Resampling.LANCZOS), (x0, y), mask)
+
+    y += img_h + 64 * s
+    draw.text((pad, y), _fit(card.get("name") if card else "色卡", f_title, inner), font=f_title, fill=INK)
+    y += 66 * s
+    subtitle = " · ".join(v for v in (card.get("category"), card.get("subcategory")) if v) if card else "像素实测色卡"
+    draw.text((pad, y), _fit(subtitle, f_sub, inner), font=f_sub, fill=MUTED)
+    y += 70 * s
+
+    n = max(1, len(palette))
+    gap = (14 if n > 6 else 20) * s
+    sw_w = (inner - gap * (n - 1)) / n
+    for i, p in enumerate(palette):
+        x = pad + i * (sw_w + gap)
+        draw.rounded_rectangle((x, y, x + sw_w, y + sw_h), radius=18 * s, fill=p["hex"], outline=(226, 223, 216), width=2 * s)
+        share = _share(p.get("share") or 0)
+        if share:
+            light = (hex_to_oklab(p["hex"])[0]) > 0.68
+            draw.text((x + 16 * s, y + sw_h - 44 * s), share, font=f_small, fill=(60, 60, 60) if light else (245, 245, 245))
+        draw.text((x, y + sw_h + 18 * s), _fit(p["role"], f_role, sw_w), font=f_role, fill=INK)
+        draw.text((x, y + sw_h + 58 * s), p["hex"], font=f_hex, fill=MUTED)
+    y += sw_h + 118 * s
+
+    if prefix_lines:
+        y += 24 * s
+        for line in prefix_lines:
+            draw.text((pad, y), line, font=f_body, fill=(51, 55, 61))
+            y += 46 * s
+
+    y = height - pad - 30 * s
+    if stats:
+        label = describe_stats(stats)
+        summary = f"明度{label['brightness']} · {label['contrast']} · {label['saturation']} · {label['temperature']}"
+        draw.text((pad, y), summary, font=f_small, fill=FAINT)
+    brand = "StyleCard"
+    f_brand = _font("bold", 24 * s)
+    draw.text((w - pad - f_brand.getlength(brand), y), brand, font=f_brand, fill=FAINT)
+    return canvas.resize((WIDTH, round(height / s)), Image.Resampling.LANCZOS)

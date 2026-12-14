@@ -1,0 +1,209 @@
+"""Command-line interface: `py -m stylecard [serve|palette|extract|config]`."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from . import __version__, providers
+from .color import describe_stats, hex_to_rgb
+from .config import DEFAULTS, apply_settings, load_config, public_settings, read_saved, save_config
+from .extract import card_document, extract_style, load_reference
+from .imaging import find_images
+from .prompt import LANGUAGES, format_prompt
+from .render import render_card
+
+
+def _count(value: str):
+    if value == "auto":
+        return value
+    n = int(value)
+    if not 1 <= n <= 8:
+        raise argparse.ArgumentTypeError("count must be 'auto' or 1-8")
+    return n
+
+
+def _use_color() -> bool:
+    if os.environ.get("NO_COLOR") or not sys.stdout.isatty():
+        return False
+    if os.name == "nt":
+        os.system("")  # enables ANSI escape sequences in the Windows console
+    return True
+
+
+def _swatch(hex_: str, color: bool) -> str:
+    if not color:
+        return ""
+    r, g, b = hex_to_rgb(hex_)
+    return f"\x1b[48;2;{r};{g};{b}m      \x1b[0m "
+
+
+def _print_palette(palette: list[dict], color: bool) -> None:
+    width = max((len(p["role"]) for p in palette), default=0)
+    for p in palette:
+        share = f"{p['share'] * 100:5.1f}%" if p.get("share") else ""
+        print(f"  {_swatch(p['hex'], color)}{p['hex']}  {p['role']}{' ' * (width - len(p['role']))}  {share}")
+
+
+def _print_labels(stats: dict) -> None:
+    label = describe_stats(stats)
+    print(f"  明度{label['brightness']} · {label['contrast']} · {label['saturation']} · {label['temperature']}")
+
+
+def _out_path(out: Path | None, image: Path, suffix: str) -> Path:
+    folder = out or image.parent
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / f"{image.stem}{suffix}"
+
+
+def cmd_serve(args) -> int:
+    from .server import serve
+
+    serve(args.port, open_browser=args.open)
+    return 0
+
+
+def cmd_palette(args) -> int:
+    color = _use_color() and not args.json
+    results = []
+    for path in find_images(args.paths, args.recursive):
+        ref = load_reference(path)
+        summary = ref.summary(args.count)
+        if args.card is not None:
+            target = _out_path(args.card, path, ".palette.png")
+            render_card(ref.preview, summary["palette"], None, ref.analysis.stats).save(target)
+        if args.json:
+            results.append({"file": str(path), **summary})
+            continue
+        print(f"{path.name}  {ref.width}×{ref.height}")
+        _print_palette(summary["palette"], color)
+        _print_labels(ref.analysis.stats)
+        print(f"  {format_prompt(None, summary['palette'])}\n")
+    if args.json:
+        print(json.dumps(results if len(results) != 1 else results[0], ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_extract(args) -> int:
+    cfg = load_config()
+    if not cfg["model"]:
+        print("还没有配置模型。先运行：py -m stylecard config --model <模型名> --api-key <Key> [--base-url <地址>]", file=sys.stderr)
+        return 2
+    color = _use_color() and not args.json
+    results, failed = [], 0
+    images = find_images(args.paths, args.recursive)
+    for i, path in enumerate(images, 1):
+        if not args.json:
+            print(f"[{i}/{len(images)}] {path.name} …", flush=True)
+        try:
+            ref = load_reference(path)
+            result = extract_style(ref, cfg, count=args.count, language=args.lang, description=args.describe or "")
+        except (ValueError, providers.ProviderError) as err:
+            failed += 1
+            print(f"  失败：{err}", file=sys.stderr)
+            continue
+        card, palette = result["card"], result["palette"]
+        doc = card_document(card, palette)
+        if args.out is not None:
+            _out_path(args.out, path, ".stylecard.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", "utf-8")
+            render_card(ref.preview, palette, card, ref.analysis.stats).save(_out_path(args.out, path, ".stylecard.png"))
+        if args.json:
+            results.append({"file": str(path), **doc})
+            continue
+        print(f"  {card['name']}  ·  {card['category']} / {card['subcategory']}  （{result['seconds']} 秒）")
+        _print_palette(palette, color)
+        print("\n" + format_prompt(card, palette, "en" if args.lang == "en" else "zh"))
+        if card.get("prefixEn") and args.lang == "bilingual":
+            print("\n" + format_prompt(card, palette, "en"))
+        print()
+    if args.json:
+        print(json.dumps(results if len(results) != 1 else results[0], ensure_ascii=False, indent=2))
+    return 1 if failed else 0
+
+
+def cmd_config(args) -> int:
+    changes = {
+        key: value
+        for key, value in (
+            ("provider", args.provider),
+            ("baseUrl", args.base_url),
+            ("model", args.model),
+            ("apiKey", args.api_key),
+            ("temperature", args.temperature),
+        )
+        if value is not None
+    }
+    if changes:
+        save_config(apply_settings(changes, {**DEFAULTS, **read_saved()}))
+    info = public_settings(load_config())
+    print(f"配置文件  {info['configPath']}")
+    print(f"接口类型  {providers.PROVIDER_LABELS[info['provider']]}（{info['provider']}）")
+    print(f"Base URL  {info['baseUrl'] or info['defaultBaseUrls'][info['provider']] + '（默认）'}")
+    print(f"模型      {info['model'] or '（未设置）'}")
+    print(f"API Key   {info['keyHint'] or '（未设置）'}")
+    print(f"温度      {info['temperature'] if info['temperature'] != '' else '（模型默认）'}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="stylecard",
+        description="Extract reusable visual styles and pixel-accurate color palettes from reference images.",
+    )
+    parser.add_argument("--version", action="version", version=f"stylecard {__version__}")
+    sub = parser.add_subparsers(dest="command")
+
+    p = sub.add_parser("serve", help="start the web UI (default when no command is given)")
+    p.add_argument("--port", type=int, default=5178, help="port to listen on (default 5178, next free one if taken)")
+    p.add_argument("--open", action="store_true", help="open the browser after starting")
+    p.set_defaults(func=cmd_serve)
+
+    def add_inputs(p):
+        p.add_argument("paths", nargs="+", help="image files or folders")
+        p.add_argument("-r", "--recursive", action="store_true", help="include images in subfolders")
+        p.add_argument("-n", "--count", type=_count, default="auto", help="number of colors: auto or 1-8")
+
+    p = sub.add_parser("palette", help="measure palettes locally (no model, no network)")
+    add_inputs(p)
+    p.add_argument("--card", type=Path, nargs="?", const=Path("."), metavar="DIR",
+                   help="also save a palette card PNG (next to each image, or into DIR)")
+    p.add_argument("--json", action="store_true", help="print JSON")
+    p.set_defaults(func=cmd_palette)
+
+    p = sub.add_parser("extract", help="extract a style card with your vision model")
+    add_inputs(p)
+    p.add_argument("-l", "--lang", choices=LANGUAGES, default="zh", help="output language (default zh)")
+    p.add_argument("-d", "--describe", help="optional description of the image to guide the analysis")
+    p.add_argument("-o", "--out", type=Path, nargs="?", const=Path("."), metavar="DIR",
+                   help="save <name>.stylecard.json and .png (next to each image, or into DIR)")
+    p.add_argument("--json", action="store_true", help="print JSON")
+    p.set_defaults(func=cmd_extract)
+
+    p = sub.add_parser("config", help="show or change the model settings")
+    p.add_argument("--provider", choices=sorted(providers.DEFAULT_BASE_URLS), help="API format")
+    p.add_argument("--base-url", help="API base URL (empty string resets to the default)")
+    p.add_argument("--model", help="vision model name")
+    p.add_argument("--api-key", help="API key (stored in your user config directory)")
+    p.add_argument("--temperature", help="0-2, or empty string for the model default")
+    p.set_defaults(func=cmd_config)
+    return parser
+
+
+def main(argv=None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        # Piped output on Windows defaults to the ANSI code page, which cannot encode Chinese.
+        if hasattr(stream, "reconfigure") and (stream.encoding or "").lower() not in ("utf-8", "utf8"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    args = build_parser().parse_args(argv)
+    if not args.command:
+        args = build_parser().parse_args(["serve", "--open"])
+    try:
+        return args.func(args)
+    except FileNotFoundError as err:
+        print(err, file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 130

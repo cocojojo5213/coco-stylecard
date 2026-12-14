@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stylecard"
+description = "Extract reusable visual styles and pixel-accurate color palettes from reference images."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "cocojojo5213" }]
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26", "pillow>=10.1"]
+dynamic = ["version"]
+keywords = ["color palette", "style extraction", "prompt", "vision model", "oklab"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Topic :: Multimedia :: Graphics",
+]
+
+[project.urls]
+Homepage = "https://github.com/cocojojo5213/stylecard"
+
+[project.scripts]
+stylecard = "stylecard.cli:main"
+
+[tool.setuptools]
+packages = ["stylecard"]
+
+[tool.setuptools.dynamic]
+version = { attr = "stylecard.__version__" }
+
+[tool.setuptools.package-data]
+stylecard = ["static/*"]
