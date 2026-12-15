@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import io
 import json
@@ -23,6 +24,44 @@ if HOSTED:
 
 @unittest.skipUnless(HOSTED, "install .[server,test] for the hosted server suite")
 class HostedTest(unittest.IsolatedAsyncioTestCase):
+    async def test_palette_scope(self):
+        client = self.new_client(STYLECARD_API_ONLY="1", STYLECARD_API_TOKEN="full", STYLECARD_PALETTE_TOKEN="offline")
+        headers = {"Authorization": "Bearer offline"}
+        info = (await client.get("/v1/capabilities", headers=headers)).json()
+        self.assertFalse(info["model_ready"])
+        for route in ("extract", "joint"):
+            self.assertEqual((await client.post("/v1/" + route, headers=headers)).status_code, 403)
+        self.assertEqual((await client.post("/v1/palette", headers=headers, content=self.image)).status_code, 200)
+        self.assertEqual(Upstream.calls, [])
+
+    async def test_agent_api(self):
+        client = self.new_client(STYLECARD_API_ONLY="1", STYLECARD_API_TOKEN="test")
+        headers = {"Authorization": "Bearer test"}
+        for path in ("/", "/api/settings"):
+            self.assertEqual((await client.get(path)).status_code, 404)
+        self.assertEqual((await client.get("/v1/capabilities")).status_code, 401)
+        info = (await client.get("/v1/capabilities", headers=headers)).json()
+        self.assertTrue(info["api_only"])
+        good = {"id": "a", "data": base64.b64encode(self.image).decode()}
+        body = {"images": [good, {"id": "b", "data": "!"}]}
+        for path in ("/v1/batch", "/v1/joint"):
+            self.assertEqual((await client.post(path, json=body)).status_code, 401)
+        result = (await client.post("/v1/batch", headers=headers, json=body)).json()
+        self.assertEqual(result["failed"], 1)
+        self.assertEqual([r["ok"] for r in result["results"]], [True, False])
+        self.assertNotIn("stats", result["results"][0])
+        self.assertEqual((await client.post("/v1/joint", headers=headers, json=body)).status_code, 400)
+        for invalid in ([], [good, good], [good] * 5, [{"id": "x", "url": "invalid"}]):
+            response = await client.post("/v1/batch", headers=headers, json={"images": invalid})
+            self.assertEqual(response.status_code, 422)
+        self.assertEqual(Upstream.calls, [])
+        body["images"][1]["data"] = good["data"]
+        result = (await client.post("/v1/joint", headers=headers, json=body)).json()
+        self.assertEqual(result["ids"], ["a", "b"])
+        self.assertEqual(len(Upstream.calls), 1)
+        parts = Upstream.calls[0]["body"]["messages"][1]["content"]
+        self.assertEqual([p["type"] for p in parts], ["image_url", "image_url", "text"])
+
     origin = "https://style.example.com"
 
     @classmethod
@@ -143,7 +182,7 @@ class HostedTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(label.isascii() for label in data["labels"].values()))
         self.assertTrue(data["prompt"].startswith("Color palette: main"))
         schema = (await self.client.get("/openapi.json", headers=self.api_headers)).json()
-        self.assertEqual(set(schema["paths"]), {"/v1/palette", "/v1/extract"})
+        self.assertEqual(set(schema["paths"]), {"/v1/palette", "/v1/extract", "/v1/capabilities", "/v1/batch", "/v1/joint"})
         self.assertEqual(Upstream.calls, [])
 
     async def test_english_output_normalizes_model_categories_and_roles(self):

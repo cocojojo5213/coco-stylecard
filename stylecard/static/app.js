@@ -845,7 +845,7 @@ async function loadFile(file, restore = null, thumbnailOnly = false, joint = 1) 
 }
 
 // Crop in source pixels so sampling, export and model input use the same region.
-let selecting = false, anchor = null, original = null, cropped = null;
+let selecting = false, anchor = null, original = null, cropped = null, originalCount = 1;
 
 function stopCrop() {
   selecting = false;
@@ -862,7 +862,7 @@ function bindCrop() {
     return [Math.max(0, Math.min(1, (event.clientX - r.left) / r.width)),
             Math.max(0, Math.min(1, (event.clientY - r.top) / r.height))];
   };
-  $('fullBtn').onclick = () => loadFile(original);
+  $('fullBtn').onclick = () => loadFile(original, null, false, originalCount);
   $('cropBtn').onclick = () => {
     if (selecting) return stopCrop();
     selecting = true;
@@ -907,6 +907,7 @@ function bindCrop() {
       if (signal.aborted || !selecting) return;
       stopCrop();
       if (!blob) return toast(tr('无法生成选区', 'Cannot crop this area.'));
+      if (!original) originalCount = state.analysis.joint;
       original ||= state.file;
       cropped = new File([blob], 'crop.png', {type: blob.type});
       loadFile(cropped);

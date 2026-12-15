@@ -1,0 +1,55 @@
+# Agent integration
+
+Use the hosted FastAPI service for HTTP callers. For MCP, run one stdio bridge on the machine that holds the images. Only the server needs provider settings. The desktop launcher does not expose these endpoints.
+
+## Dedicated instance
+
+Copy the [example configuration](../.env.example) to .env. Set STYLECARD_API_ONLY=1 and a private STYLECARD_API_TOKEN. Optionally set a different STYLECARD_PALETTE_TOKEN for agents that only measure pixels. Start with docker compose up -d --build. Keep the existing loopback binding or use the [private hosting instructions](hosting.md). The workspace and internal routes are disabled in this mode. Health and OpenAPI remain readable. Use the offline token for routine analysis, even when a model is configured.
+
+| Operation | Request | Access |
+| --- | --- | --- |
+| GET /v1/capabilities | No body | Either token |
+| POST /v1/palette | Raw image, optional query box=0,0,100,100 and detail=true | Either |
+| POST /v1/batch | JSON, 1–4 images in order | Either |
+| POST /v1/extract | Raw image | Full, sends image to provider |
+| POST /v1/joint | JSON, 2–4 images | Full, sends separate previews to provider |
+
+Check model_ready before requesting a model. It reports availability for the caller, without testing the upstream connection or multi-image support. Model calls can incur charges. Avoid automatic retries after timeouts. The server may already have sent the request.
+
+## HTTP example
+
+Export the selected caller token as STYLECARD_API_TOKEN in the client environment. Run from the repository root with the agent extra installed.
+
+```python
+import base64, os
+from pathlib import Path
+import httpx
+
+base = os.getenv("STYLECARD_SERVER", "http://127.0.0.1:8000")
+headers = {"Authorization": "Bearer " + os.environ["STYLECARD_API_TOKEN"]}
+with httpx.Client(base_url=base, headers=headers, timeout=60) as client:
+    info = client.get("/v1/capabilities").raise_for_status().json()
+    images = [{"id": name, "data": base64.b64encode(Path("docs", name).read_bytes()).decode()}
+              for name in ["sunset.png", "tidal-light.png"]]
+    body = {"images": images, "language": "zh", "detail": True, "count": 5}
+    result = client.post("/v1/batch", json=body).raise_for_status().json()
+    for row in result["results"]:
+        print(row["id"], row["palette"] if row["ok"] else row["error"])
+```
+
+Use unique string IDs and plain base64. No URLs or server paths. Each image allows 20 MiB and 24 million pixels. The complete JSON body including base64 allows 28 MiB. Count accepts auto or integers 1–8. Languages are zh, en and bilingual. Set compact to false for raw statistics and candidates. Batch HTTP 200 can contain errors. Inspect failed and each row's ok flag. Retry just the failed inputs after correcting them.
+
+Joint accepts the same images and an optional description up to 1,000 characters. Invalid images stop the whole request before inference. The response contains ids, card, palette, prompt and model metadata. Color shares reflect visible grid area, not equal votes per image. See [joint extraction](../README.md#joint-extraction).
+
+## MCP stdio
+
+Install with python -m pip install ".[agent]" on the client. Configure the MCP host to run the installed coco-stylecard-mcp executable without arguments. Supply environment variables through the host's secret settings.
+
+- STYLECARD_IMAGE_ROOT points to a dedicated local directory of shareable images. Tool paths are relative to this directory.
+- STYLECARD_SERVER defaults to http://127.0.0.1:8000. Set it to the private HTTPS origin for a remote service.
+- STYLECARD_API_TOKEN holds the caller token, preferably the offline one.
+- STYLECARD_ALLOW_MODEL=1 explicitly enables the extract tool. It needs the full token on a dedicated instance.
+
+Start with capabilities, then palettes with {"paths":["first.png","second.jpg"]}. IDs start at "1". Use region_palette with {"path":"first.png","box":[0,0,100,100]} for precise crops. The bridge reads up to 20 MiB total per set. Missing or unreadable local files stop the call before upload. The optional extract tool accepts paths, language, detail and description. It selects joint extraction for multiple paths.
+
+Run python -m tests.mcp_smoke with both server and agent extras installed to verify the stdio exchange against a temporary loopback service.

@@ -13,6 +13,9 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.concurrency import run_in_threadpool
 
 from . import BRAND, __version__
+from pydantic import ValidationError
+
+from .agents import ImageSet, process_set
 from .config import DEFAULTS, ENV_OVERRIDES, apply_settings
 from .extract import extract_style, load_reference
 from .i18n import message_language, tr
@@ -24,6 +27,7 @@ from .server import CSP, MAX_JSON_BYTES, STATIC_DIR, HttpError, ReferenceStore, 
 
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 PREVIEW_SECONDS = 10 * 60
+MAX_SET = 28 * 1024 * 1024
 MAX_UPLOAD = 20 * 1024 * 1024
 MAX_PIXELS = 24_000_000
 IMAGE_BODY = {
@@ -86,6 +90,13 @@ def _settings():
 
 def create_app() -> FastAPI:
     token, site, cfg = _settings()
+    api_only = os.getenv("STYLECARD_API_ONLY", "0").lower() in ("1", "true", "yes")
+    if api_only and not token:
+        raise RuntimeError("API-only mode requires STYLECARD_API_TOKEN")
+    palette_token = os.getenv("STYLECARD_PALETTE_TOKEN", "")
+    if palette_token and (not api_only or palette_token == token or not palette_token.isascii()
+                          or any(c.isspace() for c in palette_token)):
+        raise RuntimeError("Use a distinct ASCII palette token without spaces in API-only mode")
     ready = bool(cfg["model"] and (cfg["apiKey"] or cfg["baseUrl"]))
     app = FastAPI(title=BRAND, version=__version__, docs_url=None, redoc_url=None)
     store = ReferenceStore(size=4)
@@ -95,6 +106,8 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def response_headers(request: Request, call_next):
+        if api_only and not (request.url.path.startswith("/v1/") or request.url.path in ("/healthz", "/openapi.json")):
+            return Response(status_code=404)
         if request.url.hostname not in allowed_hosts:
             return JSONResponse({"error": "Forbidden host"}, status_code=403)
         # Browser uploads must come from our own page. CLI clients don't send Origin.
@@ -131,8 +144,13 @@ def create_app() -> FastAPI:
             raise HttpError(503, tr("服务器尚未配置视觉模型，仍可使用取色和手动编辑",
                                     "No vision model is configured. Palettes and manual editing are available."))
 
-    async def api_client(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
-        if not credentials or not secrets.compare_digest(credentials.credentials.encode(), token.encode()):
+    async def api_client(request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
+        supplied = credentials.credentials.encode() if credentials else b""
+        request.state.palette_only = bool(palette_token and secrets.compare_digest(supplied, palette_token.encode()))
+        if request.state.palette_only:
+            if request.url.path not in ("/v1/palette", "/v1/batch", "/v1/capabilities"):
+                raise HttpError(403, "This token permits offline analysis only")
+        elif not secrets.compare_digest(supplied, token.encode()):
             raise HttpError(401, "A valid Coco StyleCard API token is required.")
 
     api_dependencies = [Depends(api_client)] if token else []
@@ -216,5 +234,50 @@ def create_app() -> FastAPI:
                       detail: bool = False, box: str | None = None, description: str = Query("", max_length=1000)):
         """Send the image and measurements to the configured vision model. Count is auto or 1-8."""
         return await convert(request, count, language, format, detail=detail, box=box, use_model=True, description=description)
+
+
+    @app.get("/v1/capabilities", dependencies=api_dependencies)
+    async def capabilities(request: Request):
+        """Inspect limits and model availability without uploading an image."""
+        return {"version": __version__, "model_ready": ready and not getattr(request.state, "palette_only", False), "api_only": api_only,
+                "max_pixels": MAX_PIXELS, "max_image_bytes": MAX_UPLOAD, "max_set_bytes": MAX_SET,
+                "operations": {"palette": {"model": False}, "extract": {"model": True},
+                               "batch": {"model": False, "images": [1, 4]},
+                               "joint": {"model": True, "images": [2, 4]}}}
+
+    schema = ImageSet.model_json_schema()
+    image_schema = schema.pop("$defs")["ImageInput"]
+    schema["properties"]["images"]["items"] = image_schema
+    body_spec = {"requestBody": {"required": True, "content": {"application/json": {"schema": schema}}}}
+
+    async def image_set(request, joint):
+        if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
+            raise HttpError(415, "Expected application/json")
+        if joint:
+            require_model()
+        async with slots:
+            data = await _body(request, MAX_SET)
+            try:
+                batch = await run_in_threadpool(ImageSet.model_validate_json, data)
+            except ValidationError as exc:
+                issue = exc.errors(include_input=False)[0]
+                raise HttpError(422, f"Invalid request at {issue['loc']}: {issue['type']}") from None
+            del data
+            parse_count(batch.count)
+            if len({i.id for i in batch.images}) != len(batch.images):
+                raise HttpError(422, "Image ids must be unique")
+            if joint and len(batch.images) < 2:
+                raise HttpError(422, "Joint extraction needs 2–4 images")
+            return await run_in_threadpool(process_set, batch, cfg if joint else None, MAX_PIXELS, MAX_UPLOAD)
+
+    @app.post("/v1/batch", dependencies=api_dependencies, openapi_extra=body_spec)
+    async def batch(request: Request):
+        """Offline palettes in input order. Inspect each ok field for partial failures."""
+        return await image_set(request, False)
+
+    @app.post("/v1/joint", dependencies=api_dependencies, openapi_extra=body_spec)
+    async def joint(request: Request):
+        """Send 2–4 references to the configured model for one shared style."""
+        return await image_set(request, True)
 
     return app

@@ -1,5 +1,7 @@
 # Coco StyleCard personal server
 
+For an API-only instance, scoped access and multi-image requests, see [Agent integration](agents.md).
+
 The server provides a web workspace and two image endpoints. It runs without a browser or GPU on the server, uses in-memory previews and does not read your desktop settings.
 
 **Licensing:** You may self-host for personal or internal work, including paid client projects. Charging for access to the workspace or API, or integrating the software into a commercial offering, requires [prior written permission](../LICENSE).

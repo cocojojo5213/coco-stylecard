@@ -84,13 +84,13 @@ def _measure(img, with_preview, detail):
                      regions=region_colors(img) if detail else None)
 
 
-def joint_reference(paths, *, detail=False) -> Reference:
+def joint_reference(paths, *, detail=False, max_pixels=None) -> Reference:
     """Build the same two-column transparent grid as the web workspace."""
     if not 2 <= len(paths) <= 4:
         raise ValueError("Choose 2–4 images / 请选择 2 至 4 张图片")
     sheet = Image.new("RGBA", (1536, 768 if len(paths) == 2 else 1536))
     for i, path in enumerate(paths):
-        image = open_image(path).convert("RGBA")
+        image = open_image(path, max_pixels=max_pixels).convert("RGBA")
         image.thumbnail((768, 768), Image.Resampling.NEAREST, reducing_gap=None)
         x = i % 2 * 768 + (768 - image.width) // 2
         y = i // 2 * 768 + (768 - image.height) // 2

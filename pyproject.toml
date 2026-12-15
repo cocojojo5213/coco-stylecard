@@ -23,11 +23,13 @@ classifiers = [
 Homepage = "https://github.com/cocojojo5213/coco-stylecard"
 
 [project.optional-dependencies]
-server = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1"]
+server = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "pydantic>=2.7,<3"]
+agent = ["mcp>=1.12,<2", "httpx>=0.27,<1"]
 test = ["httpx>=0.27,<1"]
 
 [project.scripts]
 coco-stylecard = "stylecard.cli:main"
+coco-stylecard-mcp = "stylecard.bridge:main"
 stylecard = "stylecard.cli:main"
 
 [tool.setuptools]

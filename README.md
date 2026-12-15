@@ -59,6 +59,8 @@ Run `python -m pip install .` to install the `coco-stylecard` command. The `styl
 
 ## Personal server and API
 
+See [Agent integration](docs/agents.md) for a dedicated API-only instance, offline-only tokens, batch and joint requests, and the optional MCP bridge.
+
 Run this from the repository root with Docker Compose v2. No `.env` file, password or token is required by default.
 
 ```bash
