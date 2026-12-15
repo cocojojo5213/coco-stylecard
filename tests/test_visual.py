@@ -82,4 +82,4 @@ class VisualTest(unittest.TestCase):
             result = extract_style(ref, {"model": "mock"}, joint=3)
             parts = chat.call_args.args[1]["messages"][0]["content"]
             self.assertEqual(len(parts), 4)
-            self.assertEqual(json.loads(parts[-1]["text"].splitlines()[-1]), result["visual"])
+            self.assertEqual(json.loads(parts[-1]["text"].split("【配色关系】")[0].strip().splitlines()[-1]), result["visual"])

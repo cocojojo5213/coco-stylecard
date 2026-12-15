@@ -163,6 +163,20 @@ Open **Composition and detail** under image measurements to inspect a nine-cell 
 
 These [spatial measurements](docs/agents.md#spatial-measurements-visual-schema-1) appear in JSON as visual, including in CLI palette output. They also accompany the image when you request style extraction. Use them as evidence alongside the image. A low-contrast region might be empty sky or a smooth surface.
 
+## Reusing a style without copying the subject
+
+**Color relationships** compares the suggested colors with the dominant swatch. For instance, a small warm accent against a gray field can transfer to a new subject even when the original sun or lamp is gone. The measured palette stays available. If a vivid color appears almost exclusively in several corners, review the warning before choosing **Apply filtered palette**. Real decorative details can trigger the warning too.
+
+For a single watermark, border or caption, save any edits first. Choose **Exclude area** and drag across it. Repeat for additional marks. This creates a new transparent PNG reference. **Full image** reloads the original. Masks do not alter the source file. JPEG previews sent for extraction show excluded areas in white.
+
+```bash
+coco-stylecard palette docs/sunset.png --exclude 0 0 120 60 --exclude 1200 840 1320 900 --json
+```
+
+Coordinates refer to the oriented original before cropping. Both single-image commands accept repeated exclusions. For the HTTP and MCP formats see [agent integration](docs/agents.md#style-evidence).
+
+In **Style breakdown**, review region roles, possible overlays, color strategy, what to preserve and which elements belong only to the reference. These fields depend on the vision model and can also be edited by hand. The detailed prompt adds the color strategy and preservation guidance. Source-only observations stay in the card for review.
+
 ## Joint extraction
 
 Choose **Combine 2–4 images** or run `coco-stylecard extract first.jpg second.jpg --joint --json`. Each image fits inside a 768 px square. The palette measures visible pixels across the grid, so larger filled areas have more weight. Extract style sends separate padded JPEGs in one model request. Use a provider that supports multiple images. The prompt asks for shared traits in the prefix and per-image differences in `differences`.

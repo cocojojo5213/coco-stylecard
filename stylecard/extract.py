@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass, field
 
@@ -9,6 +10,7 @@ import numpy as np
 from PIL import Image
 
 from . import providers
+from .evidence import eligible, style_evidence
 from .visual import measure_visual, visual_prompt
 from .color import Analysis, analyze, describe_stats, select_palette
 from .imaging import analysis_pixels, jpeg_base64, open_image, preview_image
@@ -41,6 +43,7 @@ class Reference:
         return {
             **({"regions": self.regions} if self.regions else {}),
             "visual": self.visual,
+            "styleEvidence": style_evidence(a.candidates, self.visual, count, language),
             "width": self.width,
             "height": self.height,
             "candidates": [c.to_dict() for c in a.candidates],
@@ -70,9 +73,15 @@ def region_colors(img: Image.Image) -> dict:
 
 
 def load_reference(source, *, max_pixels: int | None = None, with_preview: bool = True,
-                   box=None, detail: bool = False, joint: int = 1) -> Reference:
+                   box=None, detail: bool = False, joint: int = 1, exclude=()) -> Reference:
     """Analyze bytes or a path. Summary-only callers can skip rendering the preview."""
     img = open_image(source, max_pixels=max_pixels)
+    if exclude:
+        img = img.convert("RGBA")
+        for rect in exclude:
+            if len(rect) != 4 or not (0 <= rect[0] < rect[2] <= img.width and 0 <= rect[1] < rect[3] <= img.height):
+                raise ValueError("Invalid exclusion / 排除范围超出图片")
+            img.paste((0, 0, 0, 0), tuple(rect))
     if box is not None:
         if len(box) != 4 or not (0 <= box[0] < box[2] <= img.width and 0 <= box[1] < box[3] <= img.height):
             raise ValueError("Invalid crop box / 选区超出图片范围")
@@ -121,11 +130,13 @@ def extract_style(ref: Reference, cfg: dict, *, count="auto", language: str = "z
     if type(joint) is not int or (ref.visual and joint != len(ref.visual)):
         raise ValueError("Reference count mismatch / 参考图数量不一致")
     a = ref.analysis
+    evidence = style_evidence(a.candidates, ref.visual, count, language)
+    clean = eligible(a.candidates, ref.visual)
     request = build_request(
         ref.model_image,
         a.stats,
-        a.candidates,
-        suggested=select_palette(a.candidates, count),
+        clean,
+        suggested=select_palette(clean, count),
         description=description,
         language=language,
         count=count,
@@ -145,19 +156,40 @@ def extract_style(ref: Reference, cfg: dict, *, count="auto", language: str = "z
                               "若共性有限请明确说明，不要将一张图的特征误判为共同风格。")
     if ref.visual:
         request["messages"][0]["content"][-1]["text"] += visual_prompt(ref.visual)
+    request["messages"][0]["content"][-1]["text"] += (
+        "\n【配色关系】regionHints 按图列出九宫格位置（从左上到右下 1–9），不能直接当作物体类别。相对主色的明度差、彩度差和面积比。suspectedMarks 是疑似边角标记，"
+        "不要将这些颜色作为迁移依据。\n" + json.dumps(evidence, ensure_ascii=False, separators=(",", ":")))
+
+    def parse(text):
+        raw = parse_model_json(text)
+        # Only honor explicit candidate IDs, never arbitrary model-provided colors.
+        marks = raw.get("artifactIds")
+        ids = {m for m in marks if isinstance(m, str)} if isinstance(marks, list) else set()
+        usable = [c for c in clean if c.id not in ids]
+        if not usable:
+            raise ValueError("No usable colors remain / 排除干扰后无可用色")
+        card, palette = normalize_card(raw, usable, a.histogram, count, language=language,
+                                       excluded=[c for c in a.candidates if c not in usable])
+        if usable != clean:
+            evidence.update(style_evidence(usable, ref.visual, count, language),
+                            suspectedMarks=evidence["suspectedMarks"],
+                            modelExcluded=[c.hex for c in clean if c.id in ids])
+        return card, palette
+
     started = time.monotonic()
     text = providers.chat(cfg, request, timeout)
     attempts = 1
     try:
-        card, palette = normalize_card(parse_model_json(text), a.candidates, a.histogram, count, language=language)
+        card, palette = parse(text)
     except ValueError as err:
         if on_retry:
             on_retry(str(err))
         text = providers.chat(cfg, build_repair_request(request, text, str(err)), timeout)
         attempts = 2
-        card, palette = normalize_card(parse_model_json(text), a.candidates, a.histogram, count, language=language)
+        card, palette = parse(text)
     return {
         "visual": ref.visual,
+        "styleEvidence": evidence,
         "card": card,
         "palette": palette,
         "model": cfg["model"],

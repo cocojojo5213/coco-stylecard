@@ -59,7 +59,7 @@ def _locations(image, candidates):
     mask = px[..., 3] >= 128 if image.mode == "RGBA" else np.ones((h, w), bool)
     y, x = np.nonzero(mask)
     if not len(x):
-        return {}
+        return {}, []
     lab = rgb_to_oklab(px[mask, :3]).astype(np.float32)
     best = np.full(len(x), .05 ** 2, dtype=np.float32)
     chosen = np.full(len(x), -1, dtype=int)
@@ -70,13 +70,20 @@ def _locations(image, candidates):
         best[closer] = distance[closer]
         chosen[closer] = i
     cells = ((y + .5) * 3 / h).astype(int) * 3 + ((x + .5) * 3 / w).astype(int)
-    locations = {}
+    locations, marks = {}, []
+    # Require two separated corner patches. A single small sun or lamp is not enough.
+    sx, sy = (x + .5) / w, (y + .5) / h
+    corner = ((sx < .18) | (sx > .82)) & ((sy < .24) | (sy > .76))
     for i, c in enumerate(candidates):
         hits = cells[chosen == i]
         if len(hits):
             distribution = np.bincount(hits, minlength=9) / len(hits)
             locations[c.hex] = [_round(v) for v in distribution]
-    return locations
+            if c.share <= .035 and c.C >= .08 and len(hits) >= 10:
+                counts = np.bincount(cells[(chosen == i) & corner], minlength=9)
+                if counts.sum() >= .9 * len(hits) and (counts >= max(3, .08 * len(hits))).sum() >= 2:
+                    marks.append(c.hex)
+    return locations, marks
 
 
 def measure_visual(image: Image.Image, candidates=()) -> dict:
@@ -90,7 +97,7 @@ def measure_visual(image: Image.Image, candidates=()) -> dict:
     mask = px[..., 3] >= 128 if mode == "RGBA" else np.ones(px.shape[:2], bool)
     result = {"schema": 1, "size": list(size), "visible": _round(mask.mean())}
     if candidates:
-        result["colorCells"] = _locations(image, candidates)
+        result["colorCells"], result["cornerMarks"] = _locations(image, candidates)
     if not mask.any():
         return result
     light = (px[..., :3] @ np.array([.2126, .7152, .0722], dtype=np.float32)) / 255

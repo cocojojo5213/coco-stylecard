@@ -75,7 +75,7 @@ def cmd_palette(args) -> int:
     used: set[Path] = set()
     for path in find_images(args.paths, args.recursive):
         try:
-            ref = load_reference(path, box=args.box, detail=args.detail, with_preview=args.card is not None)
+            ref = load_reference(path, box=args.box, exclude=args.exclude, detail=args.detail, with_preview=args.card is not None)
             summary = ref.summary(args.count, args.lang)
             if args.card is not None:
                 base = _output_base(args.card, path, used)
@@ -108,19 +108,19 @@ def cmd_extract(args) -> int:
     results, failed = [], 0
     used: set[Path] = set()
     images = find_images(args.paths, args.recursive)
-    if args.joint and (args.box or not 2 <= len(images) <= 4):
-        raise ValueError("--joint requires 2–4 images without --box / 联合提取需要 2 至 4 张完整图片")
+    if args.joint and (args.box or args.exclude or not 2 <= len(images) <= 4):
+        raise ValueError("--joint requires 2–4 images without --box or --exclude / 联合提取需要 2 至 4 张完整图片")
     batch = [images[0].with_name("joint.png")] if args.joint else images
     for i, path in enumerate(batch, 1):
         if not args.json:
             print(f"[{i}/{len(batch)}] {path.name} …", flush=True)
         try:
             ref = (joint_reference(images, detail=args.detail) if args.joint else
-                   load_reference(path, box=args.box, detail=args.detail))
+                   load_reference(path, box=args.box, exclude=args.exclude, detail=args.detail))
             result = extract_style(ref, cfg, count=args.count, language=args.lang, description=args.describe or "",
                                    joint=len(images) if args.joint else 1)
             card, palette = result["card"], result["palette"]
-            doc = {**card_document(card, palette), "visual": ref.visual}
+            doc = {**card_document(card, palette), "visual": ref.visual, "styleEvidence": result["styleEvidence"]}
             if args.out is not None:
                 base = _output_base(args.out, path, used)
                 Path(f"{base}.stylecard.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", "utf-8")
@@ -189,6 +189,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     def add_inputs(p):
         p.add_argument("paths", nargs="+", help="image files or folders")
+        p.add_argument("--exclude", nargs=4, type=int, action="append", metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
+                       help="ignore a rectangle before cropping, repeatable")
         p.add_argument("--box", nargs=4, type=int, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
                        help="crop in oriented image pixels, right and bottom exclusive")
         p.add_argument("--detail", action="store_true", help="sample more pixels and preserve small vivid accents")

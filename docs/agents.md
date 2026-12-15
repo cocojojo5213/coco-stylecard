@@ -66,3 +66,15 @@ GET /v1/capabilities advertises visual_schema. Read visual[0] on a single result
 - colorCells maps each matched candidate HEX to nine fractions in reading order. Each visible sample on a separate nearest-pixel grid (long side at most 192) votes for its closest candidate within 0.05 OKLab distance. Each color sums to approximately one independently. Use palette share for global coverage. A tiny accent can be absent from this smaller grid. Treat positions as estimates and check the reference before assigning a subject or role.
 
 For example, if a swatch has a share of 0.01 and its third colorCells entry is 1, it represents about 1% of the overall image and all its matched position samples are in the upper right.
+
+## Style evidence
+
+Check `style_evidence` in capabilities. Read `styleEvidence` in analysis or extraction JSON, including each successful batch row.
+
+- `regionHints` contains one entry per reference. Cell numbers run from 1 at top left to 9 at bottom right. Quiet cells have mean adjacent luma change at most 0.015. Detail peaks reach 85% of the maximum when the range is at least 0.01. Bright and dark cells use luma cutoffs of 0.75 and 0.25. These cues describe appearance. Use the model's optional `card.zones` for foreground, background and subject roles.
+- `palette` inside the evidence is the filtered recommendation. The top-level palette of an offline measurement still includes all eligible measured colors. An extraction returns the model's validated selection at top level.
+- `base` is the dominant recommended HEX. Each entry in `pairs` measures another recommended color relative to that base. Deltas subtract the base in OKLab lightness and chroma. Distance is Euclidean OKLab. Area ratio divides cluster shares. Hue gap is in degrees. A pair is neutral if either chroma is below 0.025 (no hue gap), analogous up to 40°, opposing from 150°, otherwise distinct.
+- `suspectedMarks` is a heuristic for small saturated colors concentrated in at least two corners. In a set, a matching interior color in another image keeps the candidate. This is not OCR. One-corner labels may be missed and repeated lights may be flagged. Model-reported overlay colors are listed separately in `modelExcluded` when present. Candidate filtering does not erase pixels or change global measurements.
+- Use `card.colorStrategy` and `card.preserve` when adapting a style. Review `card.replace`, `card.artifacts` and `card.zones` for reference-specific content. Avoid concatenating those fields to a generation prompt. Older cards and incomplete model replies can omit these fields.
+
+To omit pixels from measurement and the model preview, pass the query parameter `exclude=0,0,50,20;300,200,320,240` to /v1/palette or /v1/extract (URL-encode as needed). MCP region_palette accepts `"exclude":[[0,0,50,20],[300,200,320,240]]`. Each rectangle is left, top, right, bottom in oriented source pixels, with exclusive right and bottom. The server receives the source file before masking. Pre-mask locally if the server must not receive those pixels.

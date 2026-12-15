@@ -64,10 +64,13 @@ def send_set(operation, paths, **options):
 
 
 @mcp.tool()
-def region_palette(path: str, box: tuple[int, int, int, int], detail: bool = True, language: Language = "zh") -> dict[str, object]:
+def region_palette(path: str, box: tuple[int, int, int, int], detail: bool = True, language: Language = "zh",
+                   exclude: list[tuple[int, int, int, int]] | None = None) -> dict[str, object]:
     """Measure a crop without a model. Box is left, top, right, bottom in oriented pixels."""
-    return call("palette", content=read_image(path),
-                params={"box": ",".join(map(str, box)), "detail": detail, "language": language})
+    params = {"box": ",".join(map(str, box)), "detail": detail, "language": language}
+    if exclude:
+        params["exclude"] = ";".join(",".join(map(str, rect)) for rect in exclude)
+    return call("palette", content=read_image(path), params=params)
 
 
 def extract(paths: list[str], language: Language = "zh", description: str = "", detail: bool = False) -> dict[str, object]:

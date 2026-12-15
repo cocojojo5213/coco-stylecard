@@ -170,6 +170,15 @@ class HostedTest(unittest.IsolatedAsyncioTestCase):
         bad = await self.client.post("/v1/palette?box=0,1,500,1", headers=self.api_headers, content=self.image)
         self.assertEqual(bad.status_code, 400)
 
+    async def test_exclusions(self):
+        r = await self.client.post("/v1/palette", params={"exclude": "0,0,100,250;300,0,400,250"},
+                                   headers=self.api_headers, content=self.image)
+        self.assertEqual(r.status_code, 200)
+        self.assertAlmostEqual(r.json()["visual"][0]["visible"], .5, places=2)
+        self.assertIn("pairs", r.json()["styleEvidence"])
+        r = await self.client.post("/v1/palette?exclude=0,1,2", headers=self.api_headers, content=self.image)
+        self.assertEqual(r.status_code, 400)
+
     async def test_api_is_stateless(self):
         with patch("stylecard.extract.preview_image") as preview:
             result = await self.client.post("/v1/palette?count=3&language=en", headers=self.api_headers, content=self.image)

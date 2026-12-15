@@ -27,7 +27,7 @@ const SOURCE_BADGES = {
   model: ['模型挑选 · 像素校验', 'Model picks · Pixel checked'],
   edited: ['已手动调整', 'Edited'],
 };
-const STYLE_FIELDS = ['composition', 'lighting', 'texture', 'technique', 'perspective', 'transfer', 'differences'];
+const STYLE_FIELDS = ['composition', 'lighting', 'texture', 'technique', 'perspective', 'transfer', 'differences', 'zones', 'artifacts', 'colorStrategy', 'preserve', 'replace'];
 const CARD_FIELDS = [...STYLE_FIELDS, 'name', 'category', 'subcategory', 'prefix', 'prefixEn', 'descriptor', 'suitableFor', 'variation'];
 const ROLE_EN = {
   主色: 'main',
@@ -301,7 +301,7 @@ function promptText() {
   const parts = [promptPrefix()];
   if (mode === 'full' && state.card) {
     for (const key of STYLE_FIELDS) {
-      if (key !== 'differences' && state.card[key]?.trim()) parts.push(state.card[key].trim());
+      if (!['differences', 'artifacts', 'zones', 'replace', 'transfer'].includes(key) && state.card[key]?.trim()) parts.push(state.card[key].trim());
     }
   }
   if (mode !== 'short') parts.push(paletteLine(state.palette, state.lang));
@@ -321,6 +321,7 @@ function cardDocument() {
     if (doc.category) doc.category = categoryLabel(doc.category, state.lang);
     if (state.card.prefixEn?.trim()) doc.prefix_en = state.card.prefixEn.trim();
   }
+  doc.styleEvidence = state.analysis.styleEvidence;
   doc.visual = state.analysis.visual;
   doc.palette = outputPalette();
   return doc;
@@ -548,7 +549,34 @@ function renderVisual(profiles = []) {
   }));
 }
 
+function renderEvidence() {
+  const report = $('evidence');
+  const data = state.analysis.styleEvidence;
+  report.replaceChildren();
+  if (!data) return;
+  const kinds = tr({neutral:'含中性色', analogous:'邻近色', opposing:'对向色', distinct:'异色相'},
+                   {neutral:'Neutral pair', analogous:'Analogous', opposing:'Opposing', distinct:'Distinct'});
+  const signed = n => (n > 0 ? '+' : '') + n.toFixed(2);
+  const chip = hex => el('span', {}, el('i', {style:{background:hex}}), hex);
+  const marks = [...data.suspectedMarks, ...(data.modelExcluded || [])];
+  if (marks.length) {
+    report.append(el('p', {}, tr('疑似附加标记 · ', 'Possible overlays · ') + marks.join(' ')),
+      el('button', {class:'small', type:'button', onclick:() => {
+        state.palette = structuredClone(data.palette);
+        markEdited();
+      }}, tr('采用过滤后的建议色卡', 'Apply filtered palette')));
+  }
+  report.append(el('details', {class:'visual-report'},
+    el('summary', {}, tr('配色关系 · 基准 ', 'Color relationships · base ') + data.base),
+    el('p', {class:'hint'}, tr('相对基准色的明度差、彩度差和面积比。手动改色不会改变原图测量。',
+      'Lightness, chroma and area relative to the base. Measurements describe the reference.')),
+    ...data.pairs.map(pair => el('div', {class:'color-locations'}, chip(pair.hex),
+      kinds[pair.relation] + ' · ΔL ' + signed(pair.lightnessDelta) + ' · ΔC ' + signed(pair.chromaDelta)
+      + ' · ×' + Number(pair.areaRatio.toPrecision(3))))));
+}
+
 function renderStats() {
+  renderEvidence();
   renderVisual(state.analysis.visual);
   const { stats: s, labels: l, candidates } = state.analysis;
   const regions = state.analysis.regions;
@@ -761,8 +789,9 @@ async function resetPalette() {
   const seq = ++resetSeq;
   try {
     const count = $('countSelect').value;
-    const { palette } = await callWithImage('/api/palette', { count });
+    const { palette, styleEvidence } = await callWithImage('/api/palette', { count });
     if (seq !== resetSeq) return;
+    state.analysis.styleEvidence = styleEvidence;
     state.palette = palette;
     state.source = 'auto';
     renderPalette();
@@ -793,6 +822,7 @@ function updateControls() {
   $('saveSource').disabled = state.thumbnailOnly || locked;
   $('detail').disabled = locked;
   $('jointBtn').disabled = locked;
+  $('excludeBtn').disabled = $('pickHint').hidden;
   $('cropBtn').disabled = $('pickHint').hidden;
   $('fullBtn').disabled = locked;
   if (locked) stopCrop();
@@ -899,6 +929,7 @@ function stopCrop() {
   anchor = null;
   $('selection').hidden = true;
   $('preview').classList.remove('selecting');
+  $('excludeBtn').setAttribute('aria-pressed', 'false');
   $('cropBtn').setAttribute('aria-pressed', 'false');
 }
 
@@ -910,12 +941,15 @@ function bindCrop() {
             Math.max(0, Math.min(1, (event.clientY - r.top) / r.height))];
   };
   $('fullBtn').onclick = () => loadFile(original, null, false, originalCount);
-  $('cropBtn').onclick = () => {
-    if (selecting) return stopCrop();
-    selecting = true;
+  $('cropBtn').onclick = $('excludeBtn').onclick = e => {
+    const mode = e.currentTarget.id;
+    if (selecting === mode) return stopCrop();
+    stopCrop();
+    selecting = mode;
     hideLoupe();
     img.classList.add('selecting');
-    $('cropBtn').setAttribute('aria-pressed', 'true');
+    $(mode).setAttribute('aria-pressed', 'true');
+    if (mode === 'excludeBtn') return toast(tr('拖动排除干扰区域，按 Esc 取消。', 'Drag to exclude an area. Esc cancels.'));
     toast(tr('拖动选择区域，松开后分析。按 Esc 取消。', 'Drag to analyze an area. Esc cancels.'));
   };
   window.addEventListener('keydown', e => { if (e.key === 'Escape') stopCrop(); });
@@ -945,19 +979,24 @@ function bindCrop() {
     const left = Math.floor(Math.min(a,x)*w), top = Math.floor(Math.min(b,y)*h);
     const width = Math.ceil(Math.max(a,x)*w)-left, height = Math.ceil(Math.max(b,y)*h)-top;
     if (width < 2 || height < 2) return;
-    const canvas = el('canvas', {width, height});
+    const mode = selecting;
+    const mask = mode === 'excludeBtn';
+    const canvas = el('canvas', mask ? {width:w, height:h} : {width, height});
     const ctx = canvas.getContext('2d');
     if (!ctx) return stopCrop();
-    ctx.drawImage(state.sample, left, top, width, height, 0, 0, width, height);
+    if (mask) {
+      ctx.drawImage(state.sample, 0, 0);
+      ctx.clearRect(left, top, width, height);
+    } else ctx.drawImage(state.sample, left, top, width, height, 0, 0, width, height);
     const signal = imageController.signal;
     canvas.toBlob(blob => {
-      if (signal.aborted || !selecting) return;
+      if (signal.aborted || selecting !== mode) return;
       stopCrop();
       if (!blob) return toast(tr('无法生成选区', 'Cannot crop this area.'));
       if (!original) originalCount = state.analysis.joint;
       original ||= state.file;
-      cropped = new File([blob], 'crop.png', {type: blob.type});
-      loadFile(cropped);
+      cropped = new File([blob], mask ? 'masked.png' : 'crop.png', {type: blob.type});
+      loadFile(cropped, null, false, mask ? state.analysis.joint : 1);
     });
   };
 }
@@ -1043,6 +1082,7 @@ async function extractStyle() {
     flushHistorySave();
     resetSeq++;
     Object.assign(state, {
+      analysis: { ...state.analysis, styleEvidence:result.styleEvidence || state.analysis.styleEvidence },
       card: result.card,
       palette: result.palette,
       source: 'model',
@@ -1147,6 +1187,7 @@ function saveHistory() {
     id: state.historyId || `h${Date.now().toString(36)}`,
     time: Date.now(),
     fileName: state.fileName,
+    styleEvidence: state.analysis.styleEvidence,
     visual: state.analysis.visual,
     regions: state.analysis.regions,
     joint: state.analysis.joint,

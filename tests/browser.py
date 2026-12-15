@@ -88,6 +88,30 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(req.value.post_data_json["joint"], 2)
         expect(page.locator("#f-lighting")).to_have_value("Soft")
 
+    def test_mask_and_transfer_notes(self):
+        page = self.page
+        page.locator("#excludeBtn").click()
+        r = page.locator("#preview").bounding_box()
+        with page.expect_response("**/api/analyze?*") as res:
+            page.mouse.move(r["x"]+12, r["y"]+12)
+            page.mouse.down()
+            page.mouse.move(r["x"]+112, r["y"]+100)
+            page.mouse.up()
+        self.assertLess(res.value.json()["visual"][0]["visible"], 1)
+        expect(page.locator("#imgMeta")).to_have_text("1320 × 900")
+        expect(page.locator("#evidence summary")).to_contain_text("Color relationships")
+        page.locator("#manualCardBtn").click()
+        page.locator("#cardBlock summary").click()
+        for key, value in (("zones", "Source boat"), ("replace", "Remove boat"), ("artifacts", "Stamp"),
+                           ("preserve", "Cool tones"), ("colorStrategy", "Sparse gold")):
+            page.locator("#f-" + key).fill(value)
+        page.locator("#promptMode").select_option("full")
+        text = page.locator("#promptOut").inner_text()
+        self.assertIn("Cool tones", text)
+        self.assertIn("Sparse gold", text)
+        self.assertNotIn("boat", text)
+        self.assertNotIn("Stamp", text)
+
     def test_crop_and_return(self):
         page = self.page
         page.locator("#cropBtn").click()

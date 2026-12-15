@@ -15,11 +15,17 @@ CATEGORY_EN = {
     "特殊与混合媒介": "Mixed media",
 }
 CATEGORIES = tuple(CATEGORY_EN)
-STYLE_FIELDS = ("composition", "lighting", "texture", "technique", "perspective", "transfer", "differences")
+STYLE_FIELDS = ("composition", "lighting", "texture", "technique", "perspective", "transfer", "differences", "zones", "artifacts", "colorStrategy", "preserve", "replace")
 LANGUAGES = ("zh", "en", "bilingual")
 
 _EXAMPLE_ZH = {
     "name": "雾蓝胶片街景",
+    "zones": "上方为雾化背景，下方前景边缘清晰，右侧留白。",
+    "artifacts": "无",
+    "artifactIds": [],
+    "colorStrategy": "蓝灰占大面，少量橙色集中在中景，暗部偏青。",
+    "preserve": "保留低饱和冷底和集中暖光之间的面积反差。",
+    "replace": "街道、车辆及招牌内容",
     "category": "真人摄影",
     "subcategory": "胶片纪实",
     "descriptor": "低饱和雾蓝铺满画面，暖橙点光源形成冷暖对比，颗粒细密",
@@ -34,6 +40,12 @@ _EXAMPLE_ZH = {
 }
 _EXAMPLE_EN = {
     "name": "Misty Blue Film Street",
+    "zones": "Hazy upper background, crisp foreground below, open space on the right.",
+    "artifacts": "None",
+    "artifactIds": [],
+    "colorStrategy": "Broad blue gray, sparse orange in the middle distance, cyan shadows.",
+    "preserve": "Keep the area contrast between muted cool fields and isolated warm lights.",
+    "replace": "Street, vehicles and sign text",
     "category": "Photography",
     "subcategory": "Documentary film photography",
     "descriptor": "Low-saturation misty blue fills the frame while warm orange point lights add a cool-warm contrast",
@@ -91,8 +103,16 @@ def build_system_prompt(language: str = "zh", count="auto") -> str:
 ## 分析原则
 1. 只写换一个主体后仍然成立的特征。按辨识度挑选：媒介与技法、光线、明暗与反差、色调与冷暖、饱和度、材质与肌理、笔触或线条、边缘处理、留白与构图节奏、后期质感。
 2. 明暗、反差、饱和度、冷暖以「画面测量」为准，不要写出与测量矛盾的判断。
-3. 不写具体的人物、物品、地点、情节、文字、作者或品牌，也不要猜测相机、镜头、参数和软件。
+3. 除区域观察和排除清单外，不写具体的人物、物品、地点、情节、文字、作者或品牌，也不要猜测相机、镜头、参数和软件。
 4. 用画得出来的具体特征代替空泛的词，例如写「细密颗粒、暗部偏青、高光柔和溢出」，而不是「电影感」。
+
+## 分区与风格迁移
+- zones：逐图使用九宫格位置描述主体、背景、前后景或留白及其视觉作用。只写可见区域，无法分辨时直接说明。
+- artifacts：逐图指出文字、水印、印章、边框及所在区域。只将确认为附加标记的内容从风格中剔除，区分真实的小面积光点与角标。没有时写“无”或“None”。
+- artifactIds：字符串数组，仅列出完全来自附加标记的候选色编号，其他区域也出现的颜色不得排除；不确定时用空数组。
+- colorStrategy：用自然语言描述主辅色之间的明度、冷暖、面积主次、过渡方式与点缀色位置。不要引入被排除的装饰色。
+- preserve：写更换主体时仍需保留的具体相对关系。replace：写仅属于原图的物件、符号和文字。以上字段均为独立字符串。
+- 所有风格前缀只保留可迁移特征，包含配色主次、空间疏密与技法，禁止把 replace 和 artifacts 写进生成提示词。多图只保留共性。
 
 ## 输出字段
 - name：4 到 12 个字的风格名。
@@ -248,7 +268,7 @@ def _resolve_swatch(item: dict, candidates: list[Swatch], hist: Histogram | None
     return locate_color(lab, hist) if hist is not None else None
 
 
-def normalize_card(raw: dict, candidates: list[Swatch], hist: Histogram | None = None, count="auto", *, language="zh"):
+def normalize_card(raw: dict, candidates: list[Swatch], hist: Histogram | None = None, count="auto", *, language="zh", excluded=()):
     """Validates a parsed reply. Returns (card, palette); every palette color exists in the image."""
     card = {
         "name": _text(raw, "name", "title"),
@@ -277,7 +297,12 @@ def normalize_card(raw: dict, candidates: list[Swatch], hist: Histogram | None =
         if not isinstance(item, dict):
             continue
         role = item.get("role").strip()[:20] if isinstance(item.get("role"), str) else ""
+        if any(normalize_hex(item.get("hex")) == c.hex or str(item.get("id", "")).strip().upper() == c.id
+               for c in excluded):
+            continue
         swatch = _resolve_swatch(item, candidates, hist) if role else None
+        if swatch and any(swatch.hex == c.hex for c in excluded):
+            continue
         if swatch is None or any(p["hex"] == swatch.hex for p in palette):
             continue
         palette.append({"id": swatch.id, "role": role, "hex": swatch.hex, "share": round(swatch.share, 5)})

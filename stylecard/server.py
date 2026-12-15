@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlparse
 from . import BRAND, providers
 from .color import coverage, normalize_hex, select_palette
 from .config import DEFAULTS, SettingsError, apply_settings, load_config, public_settings, read_saved, save_config
+from .evidence import style_evidence
 from .extract import Reference, extract_style, load_reference
 from .i18n import message_language, tr
 from .imaging import png_bytes
@@ -107,7 +108,9 @@ def _palette(items) -> list[dict]:
 def reference_action(action: str, ref: Reference, body: dict, cfg: dict | None = None) -> dict | bytes:
     """Browser operations shared by the local and hosted servers. Only extraction needs a model."""
     if action == "palette":
-        return {"palette": select_palette(ref.analysis.candidates, parse_count(body.get("count")))}
+        count = parse_count(body.get("count"))
+        return {"palette": select_palette(ref.analysis.candidates, count),
+                "styleEvidence": style_evidence(ref.analysis.candidates, ref.visual, count)}
     if action == "locate":
         hex_ = normalize_hex(body.get("hex"))
         if not hex_:

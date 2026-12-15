@@ -1369,7 +1369,7 @@ textarea {
 .image-tools input { width:auto; accent-color:var(--coco); }
 #selection { position:absolute; pointer-events:none; border:2px solid white; box-shadow:0 0 0 9999px #0007; }
 #preview.selecting { touch-action:none; }
-#cropBtn[aria-pressed=true] { color:var(--coco); border-color:currentColor; }
+#excludeBtn[aria-pressed=true],#cropBtn[aria-pressed=true] { color:var(--coco); border-color:currentColor; }
 
 .library-tools,.library-actions { display:flex; align-items:center; gap:6px; }
 .library-actions { flex-wrap:wrap; padding:6px; }

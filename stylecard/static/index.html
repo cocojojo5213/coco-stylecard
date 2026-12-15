@@ -71,6 +71,7 @@
           <label><input id="detail" type="checkbox" /> <span data-en="Fine accents · next image">精细取色 · 下次载入生效</span></label>
           <button class="small" id="jointBtn" type="button" data-en="Combine 2–4 images">多图联合 · 2–4 张</button>
           <input type="file" id="jointInput" multiple accept="image/*" hidden />
+          <button class="small" id="excludeBtn" type="button" disabled data-en="Exclude area">排除区域</button>
           <button class="small" id="cropBtn" type="button" disabled data-en="Select area">框选区域</button>
           <button class="small" id="fullBtn" type="button" hidden data-en="Full image">返回全图</button>
         </div>
@@ -141,6 +142,7 @@
             </div>
             <div id="regions"></div>
             <div id="stats" class="stats"></div>
+            <div id="evidence"></div>
             <div id="visual"></div>
             <div class="bar-label muted" data-en="Color coverage">色彩面积分布</div>
             <div id="areaBar" class="area-bar"></div>
@@ -179,7 +181,13 @@
               <label class="field wide"><span data-en="Observations">观察依据</span><textarea id="f-descriptor" rows="2"></textarea></label>
               <label class="field"><span data-en="Suitable for">适用场景</span><textarea id="f-suitableFor" rows="2"></textarea></label>
               <label class="field"><span data-en="Variation">变化建议</span><textarea id="f-variation" rows="2"></textarea></label>
-              <details class="wide"><summary data-en="Style breakdown">风格拆解</summary><label class="field"><span data-en="Composition">构图</span><textarea id="f-composition" rows="2"></textarea></label><label class="field"><span data-en="Lighting">光影</span><textarea id="f-lighting" rows="2"></textarea></label><label class="field"><span data-en="Texture">材质</span><textarea id="f-texture" rows="2"></textarea></label><label class="field"><span data-en="Technique">技法</span><textarea id="f-technique" rows="2"></textarea></label><label class="field"><span data-en="Perspective">视角与景深</span><textarea id="f-perspective" rows="2"></textarea></label><label class="field"><span data-en="Transfer">迁移建议</span><textarea id="f-transfer" rows="2"></textarea></label><label class="field"><span data-en="Differences">多图差异</span><textarea id="f-differences" rows="2"></textarea></label></details>
+              <details class="wide"><summary data-en="Style breakdown">风格拆解</summary><label class="field"><span data-en="Composition">构图</span><textarea id="f-composition" rows="2"></textarea></label><label class="field"><span data-en="Lighting">光影</span><textarea id="f-lighting" rows="2"></textarea></label><label class="field"><span data-en="Texture">材质</span><textarea id="f-texture" rows="2"></textarea></label><label class="field"><span data-en="Technique">技法</span><textarea id="f-technique" rows="2"></textarea></label><label class="field"><span data-en="Perspective">视角与景深</span><textarea id="f-perspective" rows="2"></textarea></label><label class="field"><span data-en="Transfer">迁移建议</span><textarea id="f-transfer" rows="2"></textarea></label><label class="field"><span data-en="Differences">多图差异</span><textarea id="f-differences" rows="2"></textarea></label>
+                <label class="field"><span data-en="Region roles">区域与作用</span><textarea id="f-zones" rows="2"></textarea></label>
+                <label class="field"><span data-en="Overlays">干扰元素</span><textarea id="f-artifacts" rows="2"></textarea></label>
+                <label class="field"><span data-en="Color strategy">配色策略</span><textarea id="f-colorStrategy" rows="2"></textarea></label>
+                <label class="field"><span data-en="Preserve">迁移时保留</span><textarea id="f-preserve" rows="2"></textarea></label>
+                <label class="field"><span data-en="Source only">原图限定内容</span><textarea id="f-replace" rows="2"></textarea></label>
+              </details>
             </div>
           </section>
 
