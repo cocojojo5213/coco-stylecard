@@ -38,7 +38,7 @@ For the desktop app, install Python 3.10 or newer and download or clone this rep
 - **Windows:** double-click `start.bat`.
 - **macOS / Linux:** run `./start.sh`.
 
-On first run the launcher creates a `.venv`, installs NumPy and Pillow, and opens the workspace at <http://127.0.0.1:5178> (or the next free port). Drop in an image, paste it from the clipboard or try the built-in sample.
+On first run the launcher creates a `.venv`, installs NumPy, Pillow and headless OpenCV, and opens the workspace at <http://127.0.0.1:5178> (or the next free port). Drop in an image, paste it from the clipboard or try the built-in sample.
 
 The interface follows your browser language on first use. The globe button in the top bar switches between English and Simplified Chinese and remembers your preference in this browser.
 
@@ -156,6 +156,12 @@ In the web UI, **Output language** selects the language for the next extraction.
 If the bilingual reply omits the English prefix, Coco StyleCard asks the model to repair the response once. An incomplete second response produces an error.
 
 When you enter or sample a candidate's exact HEX, the card shows the same cluster share as the automatic palette. For other colors the estimate includes sampled histogram bins within 0.05 OKLab distance. These estimates can overlap.
+
+## Portrait measurements
+
+Check **Fine accents + portrait** before loading a photo, then open **Composition and detail**. The cyan box and eye estimates are independent of numbered contrast peaks. Compare the face’s shadow, midtone and highlight samples with the cheek, eye, mouth and surrounding regions. The global palette stays separate.
+
+Desktop launchers and server installs include OpenCV. For the standalone CLI use `pip install ".[portrait]"` and `--detail`. The bundled [YuNet weights](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) are [MIT licensed](stylecard/models/LICENSE). Detection runs locally without network access. The optional vision provider still receives the reference when you request model-based extraction.
 
 ## Composition and detail
 

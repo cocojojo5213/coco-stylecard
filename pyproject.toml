@@ -23,7 +23,8 @@ classifiers = [
 Homepage = "https://github.com/cocojojo5213/coco-stylecard"
 
 [project.optional-dependencies]
-server = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "pydantic>=2.7,<3"]
+server = ["opencv-python-headless>=4.10,<5", "fastapi>=0.115,<1", "uvicorn>=0.30,<1", "pydantic>=2.7,<3"]
+portrait = ["opencv-python-headless>=4.10,<5"]
 agent = ["mcp>=1.12,<2", "httpx>=0.27,<1"]
 test = ["httpx>=0.27,<1"]
 
@@ -39,4 +40,4 @@ packages = ["stylecard"]
 version = { attr = "stylecard.__version__" }
 
 [tool.setuptools.package-data]
-stylecard = ["static/*"]
+stylecard = ["static/*", "models/*"]

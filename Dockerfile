@@ -13,6 +13,7 @@ WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY stylecard/*.py ./stylecard/
 COPY stylecard/static/ ./stylecard/static/
+COPY stylecard/models/ ./stylecard/models/
 RUN python -m pip install --no-cache-dir ".[server]"
 
 USER 10001:10001

@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image
 
 from .color import rgb_to_oklab
+from .portrait import portrait
 from .saliency import measure_attention
 
 
@@ -98,6 +99,8 @@ def measure_visual(image: Image.Image, candidates=(), *, detail=False) -> dict:
     mask = px[..., 3] >= 128 if mode == "RGBA" else np.ones(px.shape[:2], bool)
     result = {"schema": 1, "size": list(size), "visible": _round(mask.mean())}
     result["attention"] = measure_attention(image, candidates, rank=detail)
+    if detail and (face := portrait(image)):
+        result["portrait"] = face
     if candidates:
         result["colorCells"], result["cornerMarks"] = _locations(image, candidates)
     if not mask.any():
@@ -133,6 +136,8 @@ def visual_prompt(profiles):
             "是亮暗偏差重心，chromaCenter 为相对高彩区域重心。quietFraction 为低反差面积比例。texture 是间隔 1、4、16 像素的平均亮度差。"
             "edgeDensity 为边缘密度，strongFraction 为其中强边比例，horizontalFraction 为水平边响应比例。"
             "colorCells 是每种候选色的近似匹配点在九宫格内的分布，各色分别归一化，不代表全图面积。说明点缀色出现在哪里。"
+            "portrait 为候选主脸，box 是归一化左上右下。faceTones 为脸区暗、中、亮三档。结合原图描述脸部占幅、眼线倾角、左右面颊明暗与色偏、眼周反差、唇区点色，"
+            "对照下方和两侧采样分析衣饰与环境如何衬托人物。采样可能混入遮挡，不直接当作肤色、虹膜、唇膏或服饰色，不推断身份。"
             "attention.peaks 为局部对比峰值，xy 归一化，可能落在边缘。mirrorX 是左右镜像亮度相关系数。"
             "axes 是长直线方向候选，edgeAngles 为水平、右下斜、垂直、右上斜四向响应。"
             "请结合图像核对对称性、引导线、细密纹理与反光分布。brightGlints 是局部亮斑面积比，"

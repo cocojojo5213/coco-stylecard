@@ -12,3 +12,6 @@
 **/__pycache__/
 **/.env*
 **/config.json
+
+!stylecard/models/
+!stylecard/models/*

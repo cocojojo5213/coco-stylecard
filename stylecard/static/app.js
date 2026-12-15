@@ -545,6 +545,25 @@ function renderVisual(profiles = []) {
       metric(tr('水平边占比','Horizontal edges'), percent(v.edges.horizontalFraction)),
       metric(tr('高彩重心','Chroma center'), position(v.chromaCenter)),
     ];
+    const face = v.portrait;
+    const faceMarks = [];
+    if (face) {
+      const [x,y,r,b] = face.box;
+      const pair = (samples, format) => samples.map(s => s ? format(s) : '—').join(' / ');
+      items.push(metric(tr('脸框占幅','Face box area'), percent((r-x)*(b-y))),
+        metric(tr('脸区暗 / 中 / 亮','Face dark / mid / light'), face.faceTones?.join(' / ') || '—'),
+        metric(tr('面颊采样（左 / 右）','Cheek samples (L / R)'), pair(face.cheeks, s => s.hex)),
+        metric(tr('面颊亮度','Cheek luma'), pair(face.cheeks, s => percent(s.luma))),
+        metric(tr('眼周反差','Eye contrast'), pair(face.eyeRegions, s => percent(s.contrast))),
+        metric(tr('嘴部区域','Mouth region'), face.mouthRegion?.hex || '—'),
+        metric(tr('脸部下方','Below face'), face.belowFace?.hex || '—'),
+        metric(tr('两侧环境','Side regions'), pair(face.sideRegions, s => s.hex)));
+      faceMarks.push(el('i', {class:'face-box', style:{left:x*100+'%', top:y*100+'%',
+        width:(r-x)*100+'%', height:(b-y)*100+'%'}}));
+      for (const point of face.eyeLine.filter(Boolean)) {
+        faceMarks.push(el('i', {class:'eye-point', style:{left:point[0]*100+'%', top:point[1]*100+'%'}}));
+      }
+    }
     const attention = v.attention;
     if (attention) {
       items.push(metric(tr('左右镜像相关','Mirror correlation'), attention.mirrorX ?? '—'),
@@ -563,11 +582,12 @@ function renderVisual(profiles = []) {
       el('div', {class:'visual-layout'}, el('div', {class:'visual-grid'}, ...cells), el('dl', {}, ...items)),
       el('p', {class:'hint'}, tr('九宫格上行为亮度，下行为相邻像素的平均亮度差。— 表示数据不足。',
         'Each cell shows luma above mean neighbor contrast. A dash means insufficient data.')),
-      attention?.peaks.length ? el('div', {class:'attention-map'},
-        attentionImage(v),
-        ...attention.peaks.map(({xy}, i) => el('span', {
+      face || attention?.peaks.length ? el('div', {class:'attention-map'},
+        attentionImage(v), ...faceMarks,
+        ...(attention?.peaks || []).map(({xy}, i) => el('span', {
           title: position(xy), style:{left:xy[0]*100+'%', top:xy[1]*100+'%'}
         }, String(i+1)))) : null,
+      face ? el('p', {class:'hint'}, tr('青框和圆点为估计脸框和眼位。按画面左右采样，可能包含遮挡物。','Cyan marks estimate face and eye positions. Samples follow image left and right and may include occlusions.')) : null,
       attention?.peaks.length ? el('p', {class:'hint'}, tr('按局部反差排列的显著点，可能位于物体边缘。','Local contrast peaks in rank order. Some fall on edges.')) : null,
       el('div', {class:'color-locations'}, ...locations),
       el('p', {class:'hint'}, tr('细节尺度（1 / 4 / 16 像素）','Contrast at 1 / 4 / 16 px') + ' · ' +

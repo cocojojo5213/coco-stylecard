@@ -88,3 +88,12 @@ Check `saliency` in capabilities. Every `visual` entry includes `attention`. Thi
 - `edgeAngles` describes relative edge strength at 0, 45, 90 and 135 degrees clockwise from horizontal. `axes` lists up to three supported straight-edge directions. Each `span` counts occupied projected pixels in a run relative to the longer image dimension. Check the image before calling a line a compositional guide.
 - `brightGlints` is the fraction of visible samples with OKLab L above 0.85 and over 0.12 brighter than the local surround. `microContrast` is mean contrast against a 3×3 neighborhood. Both are appearance cues, not material labels.
 - Set `detail=true` to rank measured colors with spatial evidence. In full candidate output, `saliency` is the upper quartile of contrast at nearby color samples, and `focus` measures their concentration around the first three peaks with a floor of 12 samples in the denominator. Both default to zero when unavailable. Joint analysis takes each maximum across tiles. Palette shares still measure color clusters, independent of these scores.
+
+### Portrait measurements
+
+Check `portrait` on the capabilities endpoint and send `detail=true`. Each `visual[i].portrait` is optional. It describes one candidate face, preferring larger detections at the first successful scale. Tight crops, profiles and occlusion can produce missing or inaccurate landmarks. Absence does not imply no person.
+
+- `box` uses normalized left, top, right, bottom within that image. `eyeLine` contains estimated image-left and image-right points. `score` is the detector score.
+- `faceTones` gives actual analysis pixels at the 10th, 50th and 90th brightness percentiles inside a central ellipse. Use them for the tonal progression, not as skin labels.
+- `cheeks`, `eyeRegions` and `sideRegions` are image-left/right pairs. `mouthRegion` and `belowFace` are single patches. Each valid patch gives median-brightness pixel hex, normalized luma and P90 minus P10 luma contrast. Missing samples are null. Hair, hands or clothing can cover a patch.
+- Preserve the lighting relationship and local accents when transferring style. Never infer identity or assume the side samples are pure background.
