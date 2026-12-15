@@ -3,6 +3,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from .segmentation import supports_face
 
 MODEL = Path(__file__).with_name("models") / "face_detection_yunet_2023mar.onnx"
 
@@ -92,7 +93,7 @@ def _measure(rgb, visible, points, score):
                             for x in (origin[0] - extent[0]*.45, origin[0] + extent[0]*1.45)]}
 
 
-def portrait(image):
+def portrait(image, labels=None):
     if min(image.size) < 32 or not available():
         return None
     scale = min(1, 640 / max(image.size))
@@ -104,6 +105,6 @@ def portrait(image):
     rgb = np.where(visible[..., None], rgba[..., :3], 127)
     for points, score in _detect(rgb):
         result = _measure(rgb, visible, points, score)
-        if result:
+        if result and supports_face(result["box"], labels):
             return result
     return None

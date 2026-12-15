@@ -545,6 +545,14 @@ function renderVisual(profiles = []) {
       metric(tr('水平边占比','Horizontal edges'), percent(v.edges.horizontalFraction)),
       metric(tr('高彩重心','Chroma center'), position(v.chromaCenter)),
     ];
+    if (v.personRegions) {
+      const names = {background:tr('背景','Background'), hair:tr('头发','Hair'),
+        faceSkin:tr('面部皮肤','Face skin'), bodySkin:tr('身体皮肤','Body skin'), clothes:tr('服装','Clothing')};
+      for (const [key, name] of Object.entries(names)) {
+        const region = v.personRegions[key];
+        if (region) items.push(metric(name + ' · ' + percent(region.share), region.tones.join(' / ')));
+      }
+    }
     const face = v.portrait;
     const faceMarks = [];
     if (face) {
@@ -587,6 +595,7 @@ function renderVisual(profiles = []) {
         ...(attention?.peaks || []).map(({xy}, i) => el('span', {
           title: position(xy), style:{left:xy[0]*100+'%', top:xy[1]*100+'%'}
         }, String(i+1)))) : null,
+      v.personRegions ? el('p', {class:'hint'}, tr('分区色按暗、中、亮排列。占比仅统计高置信像素，遮挡可能导致误分。','Region tones run dark to light. Shares include confident pixels only. Occlusion can affect estimates.')) : null,
       face ? el('p', {class:'hint'}, tr('青框和圆点为估计脸框和眼位。按画面左右采样，可能包含遮挡物。','Cyan marks estimate face and eye positions. Samples follow image left and right and may include occlusions.')) : null,
       attention?.peaks.length ? el('p', {class:'hint'}, tr('按局部反差排列的显著点，可能位于物体边缘。','Local contrast peaks in rank order. Some fall on edges.')) : null,
       el('div', {class:'color-locations'}, ...locations),

@@ -163,6 +163,12 @@ Check **Fine accents + portrait** before loading a photo, then open **Compositio
 
 Desktop launchers and server installs include OpenCV. For the standalone CLI use `pip install ".[portrait]"` and `--detail`. The bundled [YuNet weights](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) are [MIT licensed](stylecard/models/LICENSE). Detection runs locally without network access. The optional vision provider still receives the reference when you request model-based extraction.
 
+### Optional person segmentation
+
+On platforms with LiteRT wheels, run `pip install ".[segmentation]"` (include the server extra for hosting), then `python -m stylecard.segmentation` once to download and verify the 16 MB MediaPipe Selfie Multiclass model. Restart the app. Analysis runs offline. For containers, mount the file read-only and set `STYLECARD_SEGMENT_MODEL` to its path. Without this setup, fine mode retains the existing face detector when OpenCV is installed.
+
+Fine mode estimates background, hair, face skin, body skin and clothing separately, even when no face box is available. It can reject a face candidate on background when it finds face pixels elsewhere. These estimates can mix people, clothing and props, especially on illustrations and small subjects.
+
 ## Composition and detail
 
 Open **Composition and detail** under image measurements to inspect a nine-cell map of brightness and local contrast. It also shows where highlights, shadows, vivid colors and detail concentrate. A color gets a location label when at least half of its matching samples fall in one cell. Spread means no cell reaches half.

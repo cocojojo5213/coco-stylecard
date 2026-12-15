@@ -97,3 +97,7 @@ Check `portrait` on the capabilities endpoint and send `detail=true`. Each `visu
 - `faceTones` gives actual analysis pixels at the 10th, 50th and 90th brightness percentiles inside a central ellipse. Use them for the tonal progression, not as skin labels.
 - `cheeks`, `eyeRegions` and `sideRegions` are image-left/right pairs. `mouthRegion` and `belowFace` are single patches. Each valid patch gives median-brightness pixel hex, normalized luma and P90 minus P10 luma contrast. Missing samples are null. Hair, hands or clothing can cover a patch.
 - Preserve the lighting relationship and local accents when transferring style. Never infer identity or assume the side samples are pure background.
+
+### Optional person segmentation
+
+Check `person_regions` in capabilities and request `detail=true`. Read `visual[i].personRegions` independently of `portrait`. Each optional key (`hair`, `faceSkin`, `bodySkin`, `clothes`, `background`) provides `tones` at luma P10/P50/P90 on the 256×256 analysis grid, normalized centroid `center` and `share` of the entire grid. Transparent, uncertain, small and other regions are omitted, so shares may sum to less than one. Regions can span multiple people. Treat them as estimates and preserve the separate global palette.

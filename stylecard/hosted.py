@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import BRAND, __version__
 from .portrait import available as portrait_available
+from .segmentation import available as segmentation_available
 from pydantic import ValidationError
 
 from .agents import ImageSet, process_set
@@ -245,7 +246,7 @@ def create_app() -> FastAPI:
     async def capabilities(request: Request):
         """Inspect limits and model availability without uploading an image."""
         return {"version": __version__, "model_ready": ready and not getattr(request.state, "palette_only", False), "api_only": api_only,
-                "visual_schema": 1, "style_evidence": True, "saliency": True, "portrait": portrait_available(), "max_pixels": MAX_PIXELS, "max_image_bytes": MAX_UPLOAD, "max_set_bytes": MAX_SET,
+                "visual_schema": 1, "style_evidence": True, "saliency": True, "portrait": portrait_available(), "person_regions": segmentation_available(), "max_pixels": MAX_PIXELS, "max_image_bytes": MAX_UPLOAD, "max_set_bytes": MAX_SET,
                 "operations": {"palette": {"model": False}, "extract": {"model": True},
                                "batch": {"model": False, "images": [1, 4]},
                                "joint": {"model": True, "images": [2, 4]}}}
