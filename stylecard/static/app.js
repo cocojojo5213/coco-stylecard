@@ -651,6 +651,18 @@ function renderEvidence() {
                    {neutral:'Neutral pair', analogous:'Analogous', opposing:'Opposing', distinct:'Distinct'});
   const signed = n => (n > 0 ? '+' : '') + n.toFixed(2);
   const chip = hex => el('span', {}, el('i', {style:{background:hex}}), hex);
+  const direction = data.portraitDirection;
+  if (direction?.zh && direction?.en) {
+    const {expression, figure, avoid} = tr(direction.zh, direction.en);
+    const positive = [expression, figure].join(' ');
+    report.append(el('details', {class:'visual-report portrait-direction'},
+      el('summary', {}, tr('成年女性人像 · 自然神态与体态','Adult portrait · natural expression and posture')),
+      el('p', {class:'hint'}, tr('可选创作偏好。仅用于明确成年的女性人像，按可见部位取用。','Optional direction for adult women only. Use visible features only.')),
+      el('p', {}, expression), el('p', {}, figure),
+      el('button', {type:'button',class:'small',onclick:()=>copy(positive)},tr('复制正向引导','Copy direction')),
+      el('p', {}, tr('避免：','Avoid: ') + avoid),
+      el('button', {type:'button',class:'small',onclick:()=>copy(avoid)},tr('复制避免项','Copy exclusions'))));
+  }
   const marks = [...data.suspectedMarks, ...(data.modelExcluded || [])];
   if (marks.length) {
     report.append(el('p', {}, tr('疑似附加标记 · ', 'Possible overlays · ') + marks.join(' ')),

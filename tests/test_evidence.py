@@ -56,3 +56,17 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual({p["hex"] for p in out["palette"]}, {"#123456", "#FFFFFF"})
         doc = card_document(out["card"], out["palette"])
         self.assertEqual({k: doc[k] for k in fields}, fields)
+
+    def test_optional_portrait_direction(self):
+        from stylecard.evidence import portrait_direction
+        from stylecard.prompt import build_system_prompt, format_prompt
+
+        self.assertIsNone(portrait_direction([{"study": {"frame": {}}}]))
+        for signal in ("personRegions", "portrait"):
+            direction = portrait_direction([{signal: {"sample": True}}])
+            self.assertEqual(direction["scope"], "adultPortraitOnly")
+            self.assertIn("重力", direction["zh"]["figure"])
+            self.assertIn("self-possessed", direction["en"]["expression"])
+            self.assertIn("quad", direction["en"]["avoid"])
+            self.assertNotIn(direction["zh"]["avoid"], format_prompt({}, []))
+        self.assertIn("省略不可见细节", build_system_prompt("en"))
