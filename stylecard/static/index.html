@@ -19,6 +19,7 @@
           <span class="chip-dot" aria-hidden="true"></span>
           <span id="modelChipText" data-en="Connecting…">连接中…</span>
         </button>
+        <button id="themeBtn" class="ghost" type="button" aria-label="切换深浅模式" data-en-label="Toggle theme">◐</button>
         <button id="historyBtn" class="ghost" type="button">
           <span data-en="History">历史记录</span>
           <span id="historyCount" class="count-pill" hidden>0</span>
@@ -195,6 +196,9 @@
               <button id="copyJsonBtn" type="button" data-en="Copy JSON">复制 JSON</button>
               <button id="downloadJsonBtn" type="button" data-en="Download JSON">下载 JSON</button>
               <button id="copyCssBtn" type="button" data-en="Copy CSS">复制 CSS 变量</button>
+              <button id="importBtn" type="button" data-en="Apply JSON">应用 JSON</button>
+              <input id="cardFile" type="file" accept=".json" hidden />
+              <button id="copyVersion" type="button" data-en="Save a copy">另存版本</button>
               <button id="saveHistoryBtn" type="button" data-en="Save to history">存入历史</button>
             </div>
           </section>
@@ -302,6 +306,11 @@
           <button id="closeHistoryBtn" class="icon-btn" type="button" aria-label="关闭" data-en-label="Close">×</button>
         </div>
         <div class="dialog-body">
+          <div class="library-tools">
+            <input id="searchCards" type="search" placeholder="搜索名称、分类、标签、色号或提示词" data-en-placeholder="Search names, categories, tags, colors or prompts" />
+            <button type="button" id="stars" aria-pressed="false" data-en="★ Favorites">★ 收藏</button>
+          </div>
+          <div id="comparison"></div>
           <p id="historyEmpty" class="muted" data-en="No entries yet. Extract a style or choose Save to history to keep a card in this browser.">还没有记录。提取风格或点「存入历史」后会保存在当前浏览器里。</p>
           <ul id="historyList" class="history-list"></ul>
         </div>

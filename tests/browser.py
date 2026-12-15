@@ -47,6 +47,26 @@ class WorkspaceTest(unittest.TestCase):
         self.page.locator(".history-open").click()
         expect(self.page.locator("#resultBody")).to_be_visible()
 
+    def test_library_versions_search_comparison_and_import(self):
+        page = self.page
+        page.locator("#themeBtn").click()
+        page.locator("#saveHistoryBtn").click()
+        page.locator("#cardFile").set_input_files(DOCS / "tidal-light.json")
+        expect(page.locator("#f-name")).to_have_value("Tidal Light")
+        page.locator("#copyVersion").click()
+        page.locator("#historyBtn").click()
+        expect(page.locator(".history-open")).to_have_count(2)
+        page.get_by_role("button", name="Compare").first.click()
+        page.get_by_role("button", name="Compare").last.click()
+        expect(page.locator("#comparison article")).to_have_count(2)
+        page.get_by_role("button", name="Favorite", exact=True).first.click()
+        page.locator("#stars").click()
+        expect(page.locator(".history-open")).to_have_count(1)
+        page.locator("#searchCards").fill("missing")
+        expect(page.locator(".history-open")).to_have_count(0)
+        page.reload()
+        expect(page.locator("html")).to_have_class("dark")
+
     def test_crop_and_return(self):
         page = self.page
         page.locator("#cropBtn").click()

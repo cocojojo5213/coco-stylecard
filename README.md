@@ -155,6 +155,10 @@ If the bilingual reply omits the English prefix, Coco StyleCard asks the model t
 
 When you enter or sample a candidate's exact HEX, the card shows the same cluster share as the automatic palette. For other colors the estimate includes sampled histogram bins within 0.05 OKLab distance. These estimates can overlap.
 
+## Card library
+
+Use ◐ to switch themes. In History, search by name, tags, category, prompt or HEX. Star favorites and choose Compare on up to three cards. Favorites follow the same 30-entry retention limit. Use Save a copy before editing a saved version. Apply JSON opens an exported card as a new draft on the current reference and recalculates coverage. Save unsaved edits first.
+
 ## Restoring a saved card
 
 History keeps up to 30 cards, their measurements, thumbnails and a SHA-256 fingerprint of each original in this browser. The open tab also keeps up to 64 MiB of original files in memory. Reloading the page releases those files.

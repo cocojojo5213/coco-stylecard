@@ -1081,7 +1081,10 @@ function saveHistory() {
     return false;
   }
   const { candidates, stats, labels, sha256, width, height } = state.analysis;
+  const previous = items.find(i => i.id === state.historyId);
   const entry = {
+    favorite: previous?.favorite || false,
+    tags: previous?.tags || '',
     id: state.historyId || `h${Date.now().toString(36)}`,
     time: Date.now(),
     fileName: state.fileName,
@@ -1122,11 +1125,42 @@ function resetClearConfirm() {
   $('clearHistoryBtn').textContent = tr('清空', 'Clear all');
 }
 
+const compared = new Set();
+
+function libraryTools(item) {
+  const update = (changes) => writeHistory(readHistory().map(i => i.id === item.id ? {...i, ...changes} : i));
+  return el('div', {class:'library-actions'},
+    el('button', {type:'button', class:'small', 'aria-label':tr('收藏','Favorite'),
+      'aria-pressed':String(Boolean(item.favorite)), onclick:() => {
+        if (update({favorite:!item.favorite})) renderHistory();
+      }}, item.favorite ? '★' : '☆'),
+    el('input', {value:item.tags || '', maxlength:100, placeholder:tr('添加标签','Tags'),
+      'aria-label':tr('标签','Tags'), onchange:e => update({tags:e.target.value.trim()})}),
+    el('button', {type:'button', class:'small', 'aria-pressed':String(compared.has(item.id)), onclick:() => {
+      if (compared.has(item.id)) compared.delete(item.id);
+      else {
+        if (compared.size === 3) compared.delete(compared.values().next().value);
+        compared.add(item.id);
+      }
+      renderHistory();
+    }}, tr('对比','Compare')));
+}
+
 function renderHistory() {
   resetClearConfirm();
-  const items = readHistory();
+  const all = readHistory();
+  for (const id of compared) if (!all.some(i => i.id === id)) compared.delete(id);
+  $('comparison').replaceChildren(...all.filter(i => compared.has(i.id)).map(i =>
+    el('article', {}, el('strong', {}, i.card?.name || i.fileName),
+      el('img', {src:i.thumb, alt:''}),
+      ...i.palette.map(p => el('div', {}, el('i', {style:{background:p.hex}}), p.hex + ' ' + p.role)),
+      el('p', {}, i.card?.prefix || ''))));
+  const query = $('searchCards').value.trim().toLowerCase();
+  const items = all.filter(i => ($('stars').getAttribute('aria-pressed') !== 'true' || i.favorite) &&
+    [i.fileName, i.tags, ...Object.values(i.card || {}), ...i.palette.map(p => p.hex)].join(' ').toLowerCase().includes(query));
+  $('historyEmpty').textContent = all.length ? tr('无匹配结果','No matching cards') : tr('还没有记录','No saved cards yet');
   $('historyEmpty').hidden = items.length > 0;
-  $('clearHistoryBtn').hidden = items.length === 0;
+  $('clearHistoryBtn').hidden = !items.length || items.length !== all.length;
   $('historyList').replaceChildren(
     ...items.map((item) =>
       el(
@@ -1150,6 +1184,7 @@ function renderHistory() {
             ),
           ),
         ),
+        libraryTools(item),
         el(
           'button',
           {
@@ -1338,7 +1373,56 @@ function closeOnBackdrop(dialog) {
   });
 }
 
+async function applyCard(file) {
+  if (!file || loading || state.busy) return;
+  const signal = imageController.signal;
+  try {
+    if (file.size > 1024 * 1024) throw new Error();
+    const doc = JSON.parse(await file.text());
+    if (signal.aborted || state.busy) return;
+    if (!Array.isArray(doc.palette) || !doc.palette.length || doc.palette.length > 12) throw new Error();
+    const palette = doc.palette.map(p => {
+      if (typeof p.hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(p.hex) || typeof p.role !== 'string') throw new Error();
+      return {role:p.role.slice(0,20), hex:p.hex.toUpperCase(), share:null};
+    });
+    if (new Set(palette.map(p => p.hex)).size !== palette.length) throw new Error();
+    const card = {};
+    for (const key of CARD_FIELDS) {
+      const value = key === 'prefixEn' ? doc.prefix_en ?? doc.prefixEn : doc[key];
+      if (typeof value === 'string') card[key] = value.slice(0,2000);
+    }
+    flushHistorySave();
+    Object.assign(state, {palette, card:Object.keys(card).length ? card : null, historyId:null, model:''});
+    markEdited(false);
+    renderAll();
+    palette.forEach(updateShare);
+    toast(tr('已应用为新版本，请存入历史','Applied as a new draft. Save it to history to keep it.'));
+  } catch {
+    toast(tr('请选择有效的风格卡 JSON','Choose a valid style card JSON file.'));
+  }
+}
+
 function bindEvents() {
+  const root = document.documentElement;
+  try { root.classList.toggle('dark', localStorage.getItem('stylecard.theme') === 'dark'); } catch {}
+  $('themeBtn').onclick = () => {
+    const dark = root.classList.toggle('dark');
+    try { localStorage.setItem('stylecard.theme', dark ? 'dark' : 'light'); } catch {}
+  };
+  $('copyVersion').onclick = () => {
+    flushHistorySave();
+    const previous = state.historyId;
+    state.historyId = null;
+    if (!saveHistory()) state.historyId = previous;
+    else toast(tr('已另存版本','Saved a separate copy'));
+  };
+  $('importBtn').onclick = () => $('cardFile').click();
+  $('cardFile').onchange = e => { applyCard(e.target.files[0]); e.target.value = ''; };
+  $('searchCards').oninput = renderHistory;
+  $('stars').onclick = e => {
+    e.target.setAttribute('aria-pressed', String(e.target.getAttribute('aria-pressed') !== 'true'));
+    renderHistory();
+  };
   bindCrop();
   const dropzone = $('dropzone');
   const fileInput = $('fileInput');
