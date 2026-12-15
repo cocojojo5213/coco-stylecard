@@ -72,6 +72,8 @@ class WorkspaceTest(unittest.TestCase):
         page.locator("#visual summary").click()
         expect(page.locator(".visual-grid strong")).to_have_count(9)
         expect(page.locator(".visual-grid")).to_be_visible()
+        expect(page.locator(".attention-map img")).to_be_visible()
+        expect(page.locator(".attention-map span").first).to_have_text("1")
         page.locator("#uiLangBtn").click()
         expect(page.locator("#visual summary")).to_contain_text("构图与细节")
 
@@ -80,6 +82,9 @@ class WorkspaceTest(unittest.TestCase):
         page.locator("#jointInput").set_input_files([DOCS / "sunset.png", DOCS / "tidal-light.png"])
         expect(page.locator("#imgMeta")).to_have_text("1536 × 768")
         expect(page.locator("#visual summary")).to_have_count(2)
+        expect(page.locator(".attention-map canvas")).to_have_count(2)
+        page.locator("#visual summary").first.click()
+        expect(page.locator(".attention-map canvas").first).to_be_visible()
         page.route("**/api/extract", lambda r: r.fulfill(json={
             "card":{"name":"Joint", "lighting":"Soft", "prefix":"Ink"},
             "palette":[{"role":"main","hex":"#568486","share":0.2}], "model":"mock", "seconds":1}))

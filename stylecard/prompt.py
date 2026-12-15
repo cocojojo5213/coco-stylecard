@@ -120,6 +120,8 @@ def build_system_prompt(language: str = "zh", count="auto") -> str:
 - subcategory：简短的技法或流派名。
 - descriptor：一句话写出从画面中观察到的依据。
 - 另提供以下独立字符串字段，每项写一个可观察的具体特征：composition 构图与留白、lighting 光线与明暗、texture 材质、technique 技法与边缘、perspective 视角与景深、transfer 更换主体时应保留和替换的元素。无法判断时留空。
+- texture：区分细纹、柔和漫反射、局部镜面反光及其位置。对照显著点和局部亮斑，不能只凭数值猜材质。
+- composition：核对画面是否存在轴对称、对角线或引导线，说明线条如何组织视线；不把检测到的每一条长边当作引导线。
 - suitableFor：适合用这个风格表现的题材或场景。
 - variation：保留风格核心时可以尝试的一种变化。
 - prefix：可以直接拼进生图提示词的短语，用逗号分隔。最有辨识度的媒介和技法放在最前，然后写光线、色调、材质和后期。不要写 HEX 色值。
@@ -335,6 +337,7 @@ _ROLE_EN = {
     "纸面留白": "paper white",
     "肤色": "skin tone",
     "天空": "sky",
+    "焦点色": "focal",
     "取色": "sampled",
     "自定义": "custom",
 }

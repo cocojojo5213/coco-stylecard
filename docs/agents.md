@@ -78,3 +78,13 @@ Check `style_evidence` in capabilities. Read `styleEvidence` in analysis or extr
 - Use `card.colorStrategy` and `card.preserve` when adapting a style. Review `card.replace`, `card.artifacts` and `card.zones` for reference-specific content. Avoid concatenating those fields to a generation prompt. Older cards and incomplete model replies can omit these fields.
 
 To omit pixels from measurement and the model preview, pass the query parameter `exclude=0,0,50,20;300,200,320,240` to /v1/palette or /v1/extract (URL-encode as needed). MCP region_palette accepts `"exclude":[[0,0,50,20],[300,200,320,240]]`. Each rectangle is left, top, right, bottom in oriented source pixels, with exclusive right and bottom. The server receives the source file before masking. Pre-mask locally if the server must not receive those pixels.
+
+## Visual saliency
+
+Check `saliency` in capabilities. Every `visual` entry includes `attention`. This is an image processing heuristic on a nearest-pixel grid up to 192 px on the long side. Inputs with too few samples can have missing or null metrics. Tiny details may be missed.
+
+- `peaks` contains up to five high-contrast locations in decreasing score order. Each `xy` is normalized from the top left within its own image. For joint grids, `sheetBox` maps the visible tile back to the sheet in pixels. The score combines OKLab center-surround differences at several scales. It is not a probability. `fineContrast` summarizes neighboring detail. `highlight` indicates a bright peak against a darker surround.
+- `mirrorX` correlates lightness with the horizontal reflection, from −1 to 1. A horizontal gradient can be negatively correlated. A high value alone cannot prove intentional symmetry.
+- `edgeAngles` describes relative edge strength at 0, 45, 90 and 135 degrees clockwise from horizontal. `axes` lists up to three supported straight-edge directions. Each `span` counts occupied projected pixels in a run relative to the longer image dimension. Check the image before calling a line a compositional guide.
+- `brightGlints` is the fraction of visible samples with OKLab L above 0.85 and over 0.12 brighter than the local surround. `microContrast` is mean contrast against a 3×3 neighborhood. Both are appearance cues, not material labels.
+- Set `detail=true` to rank measured colors with spatial evidence. In full candidate output, `saliency` is the upper quartile of contrast at nearby color samples, and `focus` measures their concentration around the first three peaks with a floor of 12 samples in the denominator. Both default to zero when unavailable. Joint analysis takes each maximum across tiles. Palette shares still measure color clusters, independent of these scores.

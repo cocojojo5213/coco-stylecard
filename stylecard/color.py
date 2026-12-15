@@ -115,6 +115,8 @@ class Swatch:
     lab: tuple[float, float, float]
     share: float = 0.0
     id: str = ""
+    saliency: float = 0.0
+    focus: float = 0.0
 
     @classmethod
     def from_lab(cls, lab, share: float = 0.0, id: str = "") -> Swatch:
@@ -136,6 +138,7 @@ class Swatch:
 
     def to_dict(self) -> dict:
         return {
+            **({"saliency": self.saliency, "focus": self.focus} if self.saliency else {}),
             "id": self.id,
             "hex": self.hex,
             "share": round(self.share, 5),
@@ -332,26 +335,30 @@ def _vivid_core(lab: np.ndarray, count: np.ndarray, keep: float = 0.4) -> np.nda
 
 def _accent_score(c: Swatch, dominant_hue: float | None = None) -> float:
     contrast = _hue_diff(c.h, dominant_hue) / 180 if dominant_hue is not None and c.C >= 0.015 else 0.0
-    return c.C * (0.5 + contrast) * c.share**0.25
+    return c.C * (0.5 + contrast) * c.share**0.25 * (1 + 6*c.saliency + 5*c.focus)
 
 
 def analyze(rgba, k: int = 18, seed: int = 7, *, detail: bool = False) -> Analysis:
     """Histogram -> k-means -> merge -> candidate swatches (C1..Cn by area) + measurements."""
     hist = build_histogram(rgba)
-    centers, counts = kmeans(hist.lab, hist.count, k, seed=seed)
+    # In detail mode separate subtle hues that otherwise merge across a tonal ramp.
+    scale = np.array([1., 2.5, 2.5]) if detail else 1.
+    features = hist.lab * scale
+    centers, counts = kmeans(features, hist.count, k, seed=seed)
     labs, _ = merge_clusters(centers, counts)
-    assign = np.linalg.norm(hist.lab[:, None, :] - np.array(labs)[None], axis=2).argmin(axis=1)
+    assign = np.linalg.norm(features[:, None, :] - np.array(labs)[None], axis=2).argmin(axis=1)
     clusters = []
     for j, lab in enumerate(labs):
+        lab = lab / scale
         members = assign == j
         share = float(hist.count[members].sum()) / hist.total
-        if share < 0.002 and not (detail and share >= 0.0003 and math.hypot(lab[1], lab[2]) >= 0.08):
+        if share < 0.002 and not (detail and share >= 0.0003 and (math.hypot(lab[1], lab[2]) >= 0.08 or lab[0] >= .85)):
             continue
         if share < 0.03 and math.hypot(lab[1], lab[2]) >= 0.03:
             lab = _vivid_core(hist.lab[members], hist.count[members])
         clusters.append(hist.swatch(lab, members, share))
     clusters.sort(key=lambda c: -c.share)
-    if len(clusters) > MAX_CANDIDATES:
+    if not detail and len(clusters) > MAX_CANDIDATES:
         head = clusters[: MAX_CANDIDATES - 2]
         dominant = _dominant_hue(clusters)
         tail = sorted(clusters[MAX_CANDIDATES - 2 :], key=lambda c: _accent_score(c, dominant), reverse=True)[:2]
@@ -386,7 +393,11 @@ def _key_roles(by_share: list[Swatch], min_de: float) -> list[tuple[Swatch, str]
         return max(items, key=score) if items else None
 
     def accent_like(c: Swatch) -> bool:
-        if c.share < 0.0003 or not _pops(c, chosen()):
+        if c.share < 0.0003:
+            return False
+        if c.focus >= .30 and c.C >= .065 and c.saliency >= .055 and distinct(c, .035):
+            return True
+        if not _pops(c, chosen()):
             return False
         if c.C >= 0.07:
             return distinct(c)
@@ -412,11 +423,18 @@ def _key_roles(by_share: list[Swatch], min_de: float) -> list[tuple[Swatch, str]
         picks.append((shadow, "暗部"))
     lightest = max(s.L for s in chosen())
     highlight = best(
-        (c for c in by_share if c.share >= 0.01 and c.L > 0.7 and c.L > main.L + 0.15 and c.L > lightest and distinct(c)),
-        lambda c: c.L,
+        (c for c in by_share if (c.share >= 0.01 or (c.share >= .0003 and c.saliency >= .16))
+         and c.L > 0.7 and c.L > main.L + 0.15 and c.L > lightest and distinct(c)),
+        lambda c: c.L + (min(.12, c.saliency) + min(.08, c.share * 3) if c.saliency else 0),
     )
     if highlight:
         picks.append((highlight, "高光"))
+    # A second focal hue may cover very little area (for example, an iris).
+    focal = best((c for c in by_share if c.focus >= .35 and c.saliency >= .06 and c.C >= .065
+                  and distinct(c, .035) and all(s.C < .04 or _hue_diff(c.h, s.h) >= 20 for s in chosen())),
+                 lambda c: c.C * c.focus)
+    if focal:
+        picks.append((focal, "焦点色"))
     return picks
 
 

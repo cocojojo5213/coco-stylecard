@@ -93,7 +93,7 @@ def _measure(img, with_preview, detail, joint):
     pixels = analysis_pixels(img, 720 if detail else 360)
     analysis = analyze(pixels, k=28 if detail else 18, detail=detail)
     if joint == 1:
-        profiles = [measure_visual(img, analysis.candidates)]
+        profiles = [measure_visual(img, analysis.candidates, detail=detail)]
     else:
         if joint not in (2, 3, 4) or img.size != (1536, 768 if joint == 2 else 1536):
             raise ValueError("Invalid reference grid / 多图布局无效")
@@ -104,7 +104,9 @@ def _measure(img, with_preview, detail, joint):
             bounds = tile.getchannel("A").getbbox()
             if not bounds:
                 raise ValueError("Empty reference / 参考图为空")
-            profiles.append(measure_visual(tile.crop(bounds), analysis.candidates))
+            profile = measure_visual(tile.crop(bounds), analysis.candidates, detail=detail)
+            profile["sheetBox"] = [x + bounds[0], y + bounds[1], x + bounds[2], y + bounds[3]]
+            profiles.append(profile)
     return Reference(img.width, img.height, analysis, preview_image(img) if with_preview else None,
                      regions=region_colors(img) if detail else None, visual=profiles)
 

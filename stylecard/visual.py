@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image
 
 from .color import rgb_to_oklab
+from .saliency import measure_attention
 
 
 def _round(value):
@@ -86,7 +87,7 @@ def _locations(image, candidates):
     return locations, marks
 
 
-def measure_visual(image: Image.Image, candidates=()) -> dict:
+def measure_visual(image: Image.Image, candidates=(), *, detail=False) -> dict:
     # Resize before converting to arrays. Pillow resamples RGBA with premultiplied alpha.
     mode = "RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB"
     if image.mode != mode:
@@ -96,6 +97,7 @@ def measure_visual(image: Image.Image, candidates=()) -> dict:
     px = np.asarray(image.resize(size, Image.Resampling.BOX))
     mask = px[..., 3] >= 128 if mode == "RGBA" else np.ones(px.shape[:2], bool)
     result = {"schema": 1, "size": list(size), "visible": _round(mask.mean())}
+    result["attention"] = measure_attention(image, candidates, rank=detail)
     if candidates:
         result["colorCells"], result["cornerMarks"] = _locations(image, candidates)
     if not mask.any():
@@ -131,5 +133,9 @@ def visual_prompt(profiles):
             "是亮暗偏差重心，chromaCenter 为相对高彩区域重心。quietFraction 为低反差面积比例。texture 是间隔 1、4、16 像素的平均亮度差。"
             "edgeDensity 为边缘密度，strongFraction 为其中强边比例，horizontalFraction 为水平边响应比例。"
             "colorCells 是每种候选色的近似匹配点在九宫格内的分布，各色分别归一化，不代表全图面积。说明点缀色出现在哪里。"
+            "attention.peaks 为局部对比峰值，xy 归一化，可能落在边缘。mirrorX 是左右镜像亮度相关系数。"
+            "axes 是长直线方向候选，edgeAngles 为水平、右下斜、垂直、右上斜四向响应。"
+            "请结合图像核对对称性、引导线、细密纹理与反光分布。brightGlints 是局部亮斑面积比，"
+            "microContrast 为细纹反差，高亮不一定是金属，显著点不一定是主体。"
             "结合图像说明亮暗位置、留白、边缘软硬和各区细节变化。不要照抄数值，不能仅据此推断主体、"
             "光源方向、景深或材料。null 表示证据不足。\n" + json.dumps(profiles, separators=(",", ":")))

@@ -42,6 +42,7 @@ const ROLE_EN = {
   纸面留白: 'paper white',
   肤色: 'skin tone',
   天空: 'sky',
+  焦点色: 'focal',
   取色: 'sampled',
   自定义: 'custom',
   颜色: 'color',
@@ -504,6 +505,18 @@ function statCard(name, value, detail) {
   );
 }
 
+function attentionImage(v) {
+  if (!v.sheetBox) return el('img', {src:state.previewUrl, alt:''});
+  const [x, y, right, bottom] = v.sheetBox;
+  const width = right - x, height = bottom - y;
+  const tile = el('canvas', {width, height});
+  if (state.sample) {
+    const k = state.sample.naturalWidth / 1536;
+    tile.getContext('2d').drawImage(state.sample, x*k, y*k, width*k, height*k, 0, 0, width, height);
+  }
+  return tile;
+}
+
 function renderVisual(profiles = []) {
   const percent = v => v == null ? '—' : (100 * v).toFixed(1) + '%';
   const position = point => {
@@ -532,6 +545,13 @@ function renderVisual(profiles = []) {
       metric(tr('水平边占比','Horizontal edges'), percent(v.edges.horizontalFraction)),
       metric(tr('高彩重心','Chroma center'), position(v.chromaCenter)),
     ];
+    const attention = v.attention;
+    if (attention) {
+      items.push(metric(tr('左右镜像相关','Mirror correlation'), attention.mirrorX ?? '—'),
+        metric(tr('长线方向','Line angles'), attention.axes.map(a => a.angle + '°').join(' / ') || '—'),
+        metric(tr('局部亮斑','Bright spots'), percent(attention.brightGlints)),
+        metric(tr('细纹反差','Microcontrast'), percent(attention.microContrast)));
+    }
     const locations = Object.entries(v.colorCells || {}).map(([hex, shares]) => {
       const peak = Math.max(...shares);
       const i = shares.indexOf(peak);
@@ -543,6 +563,12 @@ function renderVisual(profiles = []) {
       el('div', {class:'visual-layout'}, el('div', {class:'visual-grid'}, ...cells), el('dl', {}, ...items)),
       el('p', {class:'hint'}, tr('九宫格上行为亮度，下行为相邻像素的平均亮度差。— 表示数据不足。',
         'Each cell shows luma above mean neighbor contrast. A dash means insufficient data.')),
+      attention?.peaks.length ? el('div', {class:'attention-map'},
+        attentionImage(v),
+        ...attention.peaks.map(({xy}, i) => el('span', {
+          title: position(xy), style:{left:xy[0]*100+'%', top:xy[1]*100+'%'}
+        }, String(i+1)))) : null,
+      attention?.peaks.length ? el('p', {class:'hint'}, tr('按局部反差排列的显著点，可能位于物体边缘。','Local contrast peaks in rank order. Some fall on edges.')) : null,
       el('div', {class:'color-locations'}, ...locations),
       el('p', {class:'hint'}, tr('细节尺度（1 / 4 / 16 像素）','Contrast at 1 / 4 / 16 px') + ' · ' +
         v.texture.map(percent).join(' / ') + '   (' + v.size.join(' × ') + ')'));

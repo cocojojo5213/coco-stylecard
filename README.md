@@ -127,7 +127,7 @@ Enable **Fine accents** before opening a file or selecting an area. Use **Select
 coco-stylecard palette docs/sunset.png --detail --box 10 10 1100 800 --json
 ```
 
-Both CLI commands accept these flags. Both /v1 endpoints accept `?detail=true&box=10,10,1100,800`. Detail mode samples up to 518,400 pixels with 28 initial clusters. Vivid clusters can qualify from 0.03% area. Detection depends on sampling and contrast. Summary JSON also includes center and border colors and five bands per axis from a 128×128 nearest-pixel grid. Empty bands are null. The gradient buttons interpolate these bands for CSS.
+Both CLI commands accept these flags. Both /v1 endpoints accept `?detail=true&box=10,10,1100,800`. Detail mode samples up to 518,400 pixels with 28 initial clusters. Vivid or bright clusters can qualify from 0.03% area. Detail mode weights chromatic differences more heavily, retains up to 28 candidates and uses local contrast to rank accents and highlights. A second concentrated hue can appear as a focal swatch. Standard mode keeps its previous palette selection. Detection depends on sampling and contrast. Summary JSON also includes center and border colors and five bands per axis from a 128×128 nearest-pixel grid. Empty bands are null. The gradient buttons interpolate these bands for CSS.
 
 ## Output
 
@@ -162,6 +162,12 @@ When you enter or sample a candidate's exact HEX, the card shows the same cluste
 Open **Composition and detail** under image measurements to inspect a nine-cell map of brightness and local contrast. It also shows where highlights, shadows, vivid colors and detail concentrate. A color gets a location label when at least half of its matching samples fall in one cell. Spread means no cell reaches half.
 
 These [spatial measurements](docs/agents.md#spatial-measurements-visual-schema-1) appear in JSON as visual, including in CLI palette output. They also accompany the image when you request style extraction. Use them as evidence alongside the image. A low-contrast region might be empty sky or a smooth surface.
+
+### Finding small focal details
+
+Expand **Composition and detail** for a numbered overlay of up to five local contrast peaks. Each image in a joint analysis has its own map. Look for small light sources, eye reflections or edges interrupting an otherwise quiet area. The position marks indicate contrast, not semantic importance. A perfectly flat image has no marks.
+
+Use **Fine accents** before opening the reference to let these signals influence automatic color selection. The mirror correlation and line angles are composition cues. Microcontrast and local bright spots provide evidence for texture and reflection descriptions. No particular material is inferred from these numbers alone.
 
 ## Reusing a style without copying the subject
 
