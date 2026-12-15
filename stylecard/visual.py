@@ -7,8 +7,9 @@ from PIL import Image
 
 from .color import rgb_to_oklab
 from .portrait import portrait
-from .segmentation import segment
 from .saliency import measure_attention
+from .segmentation import segment
+from .study import study
 
 
 def _round(value):
@@ -106,6 +107,8 @@ def measure_visual(image: Image.Image, candidates=(), *, detail=False) -> dict:
             result["personRegions"] = regions
         if face := portrait(image, labels):
             result["portrait"] = face
+        if signals := study(image, labels, face):
+            result["study"] = signals
     if candidates:
         result["colorCells"], result["cornerMarks"] = _locations(image, candidates)
     if not mask.any():
@@ -136,11 +139,20 @@ def measure_visual(image: Image.Image, candidates=(), *, detail=False) -> dict:
 
 
 def visual_prompt(profiles):
+    guidance = (
+            "study 为可选实测。primaryRegions 优先参考主角，unseparated 或 partialOverlap 时核对多人、遮挡。"
+            "wardrobe 上下、内外色块可能是阴影，结合图像核对上下装、外套和内搭。accents 是局部高彩候选，核对唇妆、眼部、配饰与手部，勿当成确定物件。"
+            "light 比较主体与背景、左右、轮廓与内部亮度；sharedTintRGB 为共同偏色候选，勿当固有色。faceLight 看明暗边界，核对侧光、逆光与直闪。"
+            "对比 subject 和 background 的锐度、残差与双轴模糊保留率，区分颗粒、柔焦与拖影。frame 的暗细线、平涂和硬边比例辅助核对线稿、水彩、厚涂和笔触。"
+            "结合 pose 肩髋、腕部和 convergence 汇聚点核对姿态、镜头远近与俯仰。faceMaskConflict 表示脸框与分区冲突，faceMaskOnly 无可靠五官。"
+            "仅描述原图支持的特征，迁移时保留主次色、布光与质感关系，勿照搬人物身份、服装或姿势。"
+    ) if any(p.get("study") for p in profiles) else ""
     return ("\n【空间实测】按输入图顺序，坐标从左上到右下归一化。grid 为从左到右、从上到下的九宫格，"
             "luma 为亮度，detail 为相邻亮度差。activityCenter 是局部反差重心，brightCenter、darkCenter "
             "是亮暗偏差重心，chromaCenter 为相对高彩区域重心。quietFraction 为低反差面积比例。texture 是间隔 1、4、16 像素的平均亮度差。"
             "edgeDensity 为边缘密度，strongFraction 为其中强边比例，horizontalFraction 为水平边响应比例。"
             "colorCells 是每种候选色的近似匹配点在九宫格内的分布，各色分别归一化，不代表全图面积。说明点缀色出现在哪里。"
+            + guidance +
             "personRegions 为人物分区估计，tones 按暗、中、亮排序，share 为高置信像素占全图比例。比较头发、面部、身体皮肤、服装与背景的明暗和色彩关系。遮挡、插画与多人可能混区，不推断固有肤色。"
             "portrait 为候选主脸，box 是归一化左上右下。faceTones 为脸区暗、中、亮三档。结合原图描述脸部占幅、眼线倾角、左右面颊明暗与色偏、眼周反差、唇区点色，"
             "对照下方和两侧采样分析衣饰与环境如何衬托人物。采样可能混入遮挡，不直接当作肤色、虹膜、唇膏或服饰色，不推断身份。"

@@ -10,22 +10,31 @@ from urllib.parse import urlsplit
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from . import BRAND, __version__
-from .portrait import available as portrait_available
-from .segmentation import available as segmentation_available
-from pydantic import ValidationError
-
 from .agents import ImageSet, process_set
 from .config import DEFAULTS, ENV_OVERRIDES, apply_settings
 from .extract import extract_style, load_reference
 from .i18n import message_language, tr
 from .imaging import png_bytes
+from .portrait import available as portrait_available
+from .pose import available as pose_available
 from .prompt import format_prompt
 from .providers import ProviderError
 from .render import render_card
-from .server import CSP, MAX_JSON_BYTES, STATIC_DIR, HttpError, ReferenceStore, analyze_upload, parse_count, reference_action
+from .segmentation import available as segmentation_available
+from .server import (
+    CSP,
+    MAX_JSON_BYTES,
+    STATIC_DIR,
+    HttpError,
+    ReferenceStore,
+    analyze_upload,
+    parse_count,
+    reference_action,
+)
 
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 PREVIEW_SECONDS = 10 * 60
@@ -246,7 +255,8 @@ def create_app() -> FastAPI:
     async def capabilities(request: Request):
         """Inspect limits and model availability without uploading an image."""
         return {"version": __version__, "model_ready": ready and not getattr(request.state, "palette_only", False), "api_only": api_only,
-                "visual_schema": 1, "style_evidence": True, "saliency": True, "portrait": portrait_available(), "person_regions": segmentation_available(), "max_pixels": MAX_PIXELS, "max_image_bytes": MAX_UPLOAD, "max_set_bytes": MAX_SET,
+                "visual_schema": 1, "style_evidence": True, "saliency": True, "portrait": portrait_available(), "person_regions": segmentation_available(),
+                "visual_study": portrait_available(), "pose": segmentation_available() and pose_available(), "max_pixels": MAX_PIXELS, "max_image_bytes": MAX_UPLOAD, "max_set_bytes": MAX_SET,
                 "operations": {"palette": {"model": False}, "extract": {"model": True},
                                "batch": {"model": False, "images": [1, 4]},
                                "joint": {"model": True, "images": [2, 4]}}}

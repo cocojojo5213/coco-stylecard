@@ -3,6 +3,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+
 from .segmentation import supports_face
 
 MODEL = Path(__file__).with_name("models") / "face_detection_yunet_2023mar.onnx"
@@ -84,6 +85,7 @@ def _measure(rgb, visible, points, score):
     return {"faceTones": tones,
             "box": np.round(np.r_[lo, hi] / [w, h, w, h], 4).tolist(),
             "score": round(score, 3),
+            "mouthXY": np.round(mouth / [w, h], 4).tolist() if np.all((mouth >= 0) & (mouth < [w, h])) else None,
             "eyeLine": [np.round(p / [w, h], 4).tolist()
                         if 0 <= p[0] < w and 0 <= p[1] < h else None for p in (left, right)],
             "eyeRegions": [sample(p, .13) for p in (left, right)],

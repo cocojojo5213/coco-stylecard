@@ -553,6 +553,43 @@ function renderVisual(profiles = []) {
         if (region) items.push(metric(name + ' · ' + percent(region.share), region.tones.join(' / ')));
       }
     }
+    const study = v.study;
+    if (study) {
+      const pair = (a,b) => [a,b].map(percent).join(' / ');
+      const cloth = study.wardrobe;
+      const light = study.light;
+      if (study.primaryRegions) items.push(metric(tr('主角候选 · 服装中调','Main subject · clothing midtone'),
+        study.primaryRegions.clothes?.tones[1] || '—'));
+      if (cloth?.upper) items.push(metric(tr('衣物上 / 下','Clothing top / bottom'), cloth.upper.hex+' / '+cloth.lower.hex));
+      if (cloth?.outerPanel) items.push(metric(tr('衣物中央 / 两侧','Clothing center / sides'),
+        cloth.centerPanel.hex+' / '+cloth.outerPanel.hex));
+      if (cloth?.patches) items.push(metric(tr('衣物色块','Clothing patches'), cloth.patches.map(p=>p.hex).join(' / ')));
+      if (study.accents) {
+        const names = {mouth:tr('嘴部','Mouth'),eye1:tr('眼周一','Eye 1'),eye2:tr('眼周二','Eye 2'),
+          wristA:tr('手腕一','Wrist A'),wristB:tr('手腕二','Wrist B'),hair:tr('头发','Hair'),
+          clothes:tr('服装','Clothing'),background:tr('背景','Background'),face:tr('脸区','Face')};
+        for (const [key, label] of Object.entries(names)) {
+          if (study.accents[key]) items.push(metric(label+tr('点色',' accent'), study.accents[key].hex));
+        }
+      }
+      if (light) {
+        items.push(metric(tr('主体减背景亮度','Subject minus background'),percent(light.subjectMinusBackground)),
+          metric(tr('边缘减内部亮度','Rim minus core'),percent(light.rimMinusCore)),
+          metric(tr('主体左减右亮度','Subject left minus right'),percent(light.leftMinusRight)));
+        if (light.sharedTintRGB) items.push(metric(tr('共同偏色 RGB 偏差','Shared RGB tint offset'),light.sharedTintRGB.join(' / ')));
+      }
+      if (study.faceLight) items.push(metric(tr('脸部明暗跨度','Face tonal range'),percent(study.faceLight.range)));
+      if (study.pose?.leanDeg != null) items.push(metric(tr('躯干倾角','Torso lean'),study.pose.leanDeg+'°'));
+      if (study.convergence) items.push(metric(tr('汇聚点 X / Y','Convergence X / Y'),study.convergence.map(percent).join(' / ')));
+      if (study.frame) items.push(metric(tr('平坦区 / 暗细线','Flat areas / dark strokes'),pair(study.frame.flatShare,study.frame.inkShare)),
+        metric(tr('细纹残差 / 硬边','Fine residual / hard edges'),pair(study.frame.fineResidual,study.frame.hardEdgeShare)));
+      if (study.subject && study.background) items.push(metric(tr('锐度 · 主体 / 背景','Sharpness · subject / background'),
+        pair(study.subject.sharpness,study.background.sharpness)));
+      const caveats = {faceMaskOnly:tr('仅有面部分区','Face mask only'),faceMaskConflict:tr('脸框与分区冲突','Face and mask disagree'),
+        unseparated:tr('未分离主角','Subject not isolated'),partialOverlap:tr('主角遮罩可能不完整','Partial subject overlap'),
+        noSegmentation:tr('无人物分区','No person mask')};
+      if (study.warnings?.length) items.push(metric(tr('需复核','Review'),study.warnings.map(k=>caveats[k] || k).join(' · ')));
+    }
     const face = v.portrait;
     const faceMarks = [];
     if (face) {
@@ -595,6 +632,7 @@ function renderVisual(profiles = []) {
         ...(attention?.peaks || []).map(({xy}, i) => el('span', {
           title: position(xy), style:{left:xy[0]*100+'%', top:xy[1]*100+'%'}
         }, String(i+1)))) : null,
+      study ? el('p', {class:'hint'}, tr('衣物分区和点色是位置采样，阴影、遮挡或邻近物体都可能影响结果。','Clothing zones and accents are spatial samples. Shadows, occlusion or nearby objects can affect them.')) : null,
       v.personRegions ? el('p', {class:'hint'}, tr('分区色按暗、中、亮排列。占比仅统计高置信像素，遮挡可能导致误分。','Region tones run dark to light. Shares include confident pixels only. Occlusion can affect estimates.')) : null,
       face ? el('p', {class:'hint'}, tr('青框和圆点为估计脸框和眼位。按画面左右采样，可能包含遮挡物。','Cyan marks estimate face and eye positions. Samples follow image left and right and may include occlusions.')) : null,
       attention?.peaks.length ? el('p', {class:'hint'}, tr('按局部反差排列的显著点，可能位于物体边缘。','Local contrast peaks in rank order. Some fall on edges.')) : null,

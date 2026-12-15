@@ -35,6 +35,7 @@ async def main():
                 assert {t.name for t in (await client.list_tools()).tools} == {"capabilities", "palettes", "region_palette"}
                 info = await client.call_tool("capabilities", {})
                 assert info.structuredContent and info.structuredContent["api_only"], info
+                assert "pose" in info.structuredContent and "visual_study" in info.structuredContent
                 result = await client.call_tool("palettes", {"paths": ["sunset.png", "tidal-light.png"]})
                 assert result.structuredContent["failed"] == 0
                 assert result.structuredContent["results"][0]["visual"][0]["attention"]["peaks"]
@@ -42,6 +43,8 @@ async def main():
                 area = await client.call_tool("region_palette", {"path": "sunset.png", "box": [0, 0, 64, 32], "exclude": [[0, 0, 32, 32]]})
                 assert area.structuredContent["visual"][0]["visible"] == .5
                 assert area.structuredContent["width"] == 64
+                if info.structuredContent["visual_study"]:
+                    assert "frame" in area.structuredContent["visual"][0]["study"]
                 assert (await client.call_tool("palettes", {"paths": ["../README.md"]})).isError
                 print("MCP smoke passed")
         finally:

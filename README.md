@@ -169,6 +169,12 @@ On platforms with LiteRT wheels, run `pip install ".[segmentation]"` (include th
 
 Fine mode estimates background, hair, face skin, body skin and clothing separately, even when no face box is available. It can reject a face candidate on background when it finds face pixels elsewhere. These estimates can mix people, clothing and props, especially on illustrations and small subjects.
 
+### Visual study and optional pose (1.7)
+
+After installing segmentation, run `python -m stylecard.pose` once and restart to enable the [MediaPipe Pose Lite](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task) landmark model. The installer verifies the archive and extracted file. For containers, mount the extracted file and set `STYLECARD_POSE_MODEL` to its path. Neither model is fetched during analysis.
+
+Load a new reference with **Fine accents + portrait** enabled. Open **Composition and detail** to compare regional accents, tonal separation, sharpness and clothing panels. With both models available, a candidate subject mask can separate companions from the main figure. Masks can omit limbs or include nearby objects. Check the review messages before reusing a reading. See [agent field definitions](docs/agents.md#visual-study-17) for the optional JSON measurements and fallback behavior.
+
 ## Composition and detail
 
 Open **Composition and detail** under image measurements to inspect a nine-cell map of brightness and local contrast. It also shows where highlights, shadows, vivid colors and detail concentrate. A color gets a location label when at least half of its matching samples fall in one cell. Spread means no cell reaches half.
