@@ -1363,3 +1363,10 @@ textarea {
     position: static;
   }
 }
+
+.image-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:12px; font-size:13px; }
+.image-tools label { margin-right:auto; }
+.image-tools input { width:auto; accent-color:var(--coco); }
+#selection { position:absolute; pointer-events:none; border:2px solid white; box-shadow:0 0 0 9999px #0007; }
+#preview.selecting { touch-action:none; }
+#cropBtn[aria-pressed=true] { color:var(--coco); border-color:currentColor; }

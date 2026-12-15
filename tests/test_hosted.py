@@ -121,6 +121,15 @@ class HostedTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(image.width, 1600)
         self.assertEqual(Upstream.calls, [])
 
+    async def test_detail_regions_and_box(self):
+        response = await self.client.post("/v1/palette?detail=true&box=1,2,101,52",
+                                          headers=self.api_headers, content=self.image)
+        data = response.json()
+        self.assertEqual((data["width"], data["height"]), (100, 50))
+        self.assertEqual(len(data["regions"]["vertical"]), 5)
+        bad = await self.client.post("/v1/palette?box=0,1,500,1", headers=self.api_headers, content=self.image)
+        self.assertEqual(bad.status_code, 400)
+
     async def test_api_is_stateless(self):
         with patch("stylecard.extract.preview_image") as preview:
             result = await self.client.post("/v1/palette?count=3&language=en", headers=self.api_headers, content=self.image)

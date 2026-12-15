@@ -335,7 +335,7 @@ def _accent_score(c: Swatch, dominant_hue: float | None = None) -> float:
     return c.C * (0.5 + contrast) * c.share**0.25
 
 
-def analyze(rgba, k: int = 18, seed: int = 7) -> Analysis:
+def analyze(rgba, k: int = 18, seed: int = 7, *, detail: bool = False) -> Analysis:
     """Histogram -> k-means -> merge -> candidate swatches (C1..Cn by area) + measurements."""
     hist = build_histogram(rgba)
     centers, counts = kmeans(hist.lab, hist.count, k, seed=seed)
@@ -345,7 +345,7 @@ def analyze(rgba, k: int = 18, seed: int = 7) -> Analysis:
     for j, lab in enumerate(labs):
         members = assign == j
         share = float(hist.count[members].sum()) / hist.total
-        if share < 0.002:
+        if share < 0.002 and not (detail and share >= 0.0003 and math.hypot(lab[1], lab[2]) >= 0.08):
             continue
         if share < 0.03 and math.hypot(lab[1], lab[2]) >= 0.03:
             lab = _vivid_core(hist.lab[members], hist.count[members])
@@ -386,7 +386,7 @@ def _key_roles(by_share: list[Swatch], min_de: float) -> list[tuple[Swatch, str]
         return max(items, key=score) if items else None
 
     def accent_like(c: Swatch) -> bool:
-        if c.share < 0.002 or not _pops(c, chosen()):
+        if c.share < 0.0003 or not _pops(c, chosen()):
             return False
         if c.C >= 0.07:
             return distinct(c)

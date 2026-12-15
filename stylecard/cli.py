@@ -75,7 +75,7 @@ def cmd_palette(args) -> int:
     used: set[Path] = set()
     for path in find_images(args.paths, args.recursive):
         try:
-            ref = load_reference(path, with_preview=args.card is not None)
+            ref = load_reference(path, box=args.box, detail=args.detail, with_preview=args.card is not None)
             summary = ref.summary(args.count, args.lang)
             if args.card is not None:
                 base = _output_base(args.card, path, used)
@@ -112,7 +112,7 @@ def cmd_extract(args) -> int:
         if not args.json:
             print(f"[{i}/{len(images)}] {path.name} …", flush=True)
         try:
-            ref = load_reference(path)
+            ref = load_reference(path, box=args.box, detail=args.detail)
             result = extract_style(ref, cfg, count=args.count, language=args.lang, description=args.describe or "")
             card, palette = result["card"], result["palette"]
             doc = card_document(card, palette)
@@ -184,6 +184,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     def add_inputs(p):
         p.add_argument("paths", nargs="+", help="image files or folders")
+        p.add_argument("--box", nargs=4, type=int, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
+                       help="crop in oriented image pixels, right and bottom exclusive")
+        p.add_argument("--detail", action="store_true", help="sample more pixels and preserve small vivid accents")
         p.add_argument("-r", "--recursive", action="store_true", help="include images in subfolders")
         p.add_argument("-n", "--count", type=_count, default="auto", help="number of colors: auto or 1-8")
 

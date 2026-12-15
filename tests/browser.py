@@ -47,6 +47,19 @@ class WorkspaceTest(unittest.TestCase):
         self.page.locator(".history-open").click()
         expect(self.page.locator("#resultBody")).to_be_visible()
 
+    def test_crop_and_return(self):
+        page = self.page
+        page.locator("#cropBtn").click()
+        r = page.locator("#preview").bounding_box()
+        page.mouse.move(r["x"]+20, r["y"]+20)
+        page.mouse.down()
+        page.mouse.move(r["x"]+120, r["y"]+100)
+        page.mouse.up()
+        expect(page.locator("#fullBtn")).to_be_visible()
+        self.assertLess(page.locator("#preview").evaluate("img => img.naturalWidth"), 1320)
+        page.locator("#fullBtn").click()
+        expect(page.locator("#preview")).to_have_js_property("naturalWidth", 1320)
+
     def test_original_restore_reload_and_reattach(self):
         page = self.page
         page.locator("#manualCardBtn").click()

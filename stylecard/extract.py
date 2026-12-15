@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
+import numpy as np
 from PIL import Image
 
 from . import providers
@@ -21,6 +22,7 @@ class Reference:
     height: int
     analysis: Analysis
     preview: Image.Image | None
+    regions: dict | None = None
     _model_image: tuple[str, str] | None = field(default=None, repr=False)
 
     @property
@@ -35,6 +37,7 @@ class Reference:
         """JSON-friendly result of the local analysis."""
         a = self.analysis
         return {
+            **({"regions": self.regions} if self.regions else {}),
             "width": self.width,
             "height": self.height,
             "candidates": [c.to_dict() for c in a.candidates],
@@ -44,10 +47,37 @@ class Reference:
         }
 
 
-def load_reference(source, *, max_pixels: int | None = None, with_preview: bool = True) -> Reference:
+def region_colors(img: Image.Image) -> dict:
+    """Representative visible pixels in spatial bands. No invented gradient stops."""
+    from .color import rgb_to_hex
+
+    grid = np.asarray(img.convert("RGBA").resize((128, 128), Image.Resampling.NEAREST))
+    def representative(region):
+        pixels = region[region[..., 3] >= 128, :3].astype(float)
+        if not len(pixels):
+            return None
+        distance = ((pixels - np.median(pixels, axis=0)) ** 2).sum(axis=1)
+        return rgb_to_hex(pixels[distance.argmin()].astype(int))
+
+    border = np.ones((128, 128), dtype=bool)
+    border[16:-16, 16:-16] = False
+    return {"center": representative(grid[32:96, 32:96]), "border": representative(grid[border]),
+            "vertical": [representative(band) for band in np.array_split(grid, 5)],
+            "horizontal": [representative(band) for band in np.array_split(grid, 5, axis=1)]}
+
+
+def load_reference(source, *, max_pixels: int | None = None, with_preview: bool = True,
+                   box=None, detail: bool = False) -> Reference:
     """Analyze bytes or a path. Summary-only callers can skip rendering the preview."""
     img = open_image(source, max_pixels=max_pixels)
-    return Reference(img.width, img.height, analyze(analysis_pixels(img)), preview_image(img) if with_preview else None)
+    if box is not None:
+        if len(box) != 4 or not (0 <= box[0] < box[2] <= img.width and 0 <= box[1] < box[3] <= img.height):
+            raise ValueError("Invalid crop box / 选区超出图片范围")
+        img = img.crop(tuple(box))
+    pixels = analysis_pixels(img, 720 if detail else 360)
+    analysis = analyze(pixels, k=28 if detail else 18, detail=detail)
+    return Reference(img.width, img.height, analysis, preview_image(img) if with_preview else None,
+                     regions=region_colors(img) if detail else None)
 
 
 def extract_style(ref: Reference, cfg: dict, *, count="auto", language: str = "zh", description: str = "",

@@ -117,6 +117,16 @@ Run `coco-stylecard <command> -h` to see every option. With `--card` or `--out` 
 
 Folder scans skip names ending in `.palette.png` and `.stylecard.png`, including in subfolders. Pass a card's path explicitly to analyze it. Text and JSON palette requests skip preview generation unless you also request a PNG.
 
+## Fine accents and regions
+
+Enable **Fine accents** before opening a file or selecting an area. Use **Select area** and drag to create a new PNG reference from the displayed pixels. Save edits first. **Full image** reloads the original. For a reproducible crop, use the CLI or API with coordinates after EXIF rotation, excluding the right and bottom edges.
+
+```bash
+coco-stylecard palette docs/sunset.png --detail --box 10 10 1100 800 --json
+```
+
+Both CLI commands accept these flags. Both /v1 endpoints accept `?detail=true&box=10,10,1100,800`. Detail mode samples up to 518,400 pixels with 28 initial clusters. Vivid clusters can qualify from 0.03% area. Detection depends on sampling and contrast. Summary JSON also includes center and border colors and five bands per axis from a 128×128 nearest-pixel grid. Empty bands are null. The gradient buttons interpolate these bands for CSS.
+
 ## Output
 
 The **Copy prompt** action combines the style prefix and palette. Here is the result from the [demo card](docs/tidal-light.json):

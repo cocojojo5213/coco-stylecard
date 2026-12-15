@@ -121,6 +121,20 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("还没有配置模型", err)
 
+    def test_detail_and_crop(self):
+        image = Image.new("RGB", (1000, 1000), "#203655")
+        image.paste("#FF6A2A", (0, 0, 10, 100))
+        path = str(self.dir / "accent.png")
+        image.save(path)
+        def colors(*flags):
+            code, out, err = run("palette", path, "--json", *flags)
+            self.assertEqual(code, 0, err)
+            return [c["hex"] for c in json.loads(out)["palette"]]
+        self.assertEqual(colors(), ["#203655"])
+        self.assertIn("#FF6A2A", colors("--detail"))
+        self.assertEqual(colors("--box", "0", "0", "10", "100"), ["#FF6A2A"])
+        self.assertEqual(run("palette", path, "--box", "1", "0", "1001", "2")[0], 1)
+
     def test_missing_path(self):
         code, _, err = run("palette", str(self.dir / "missing.jpg"))
         self.assertEqual(code, 2)

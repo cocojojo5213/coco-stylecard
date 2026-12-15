@@ -159,10 +159,10 @@ def create_app() -> FastAPI:
                 "modelReady": ready, "apiTokenRequired": bool(token)}
 
     @app.post("/api/analyze", include_in_schema=False)
-    async def analyze(request: Request, count: str = "auto"):
+    async def analyze(request: Request, count: str = "auto", detail: bool = False):
         limit = parse_count(count)
         async with slots:
-            ref, summary = await run_in_threadpool(analyze_upload, await _image_body(request), limit, max_pixels=MAX_PIXELS)
+            ref, summary = await run_in_threadpool(analyze_upload, await _image_body(request), limit, detail=detail, max_pixels=MAX_PIXELS)
         key = store.add(ref)
         asyncio.get_running_loop().call_later(PREVIEW_SECONDS, store.discard, key)
         return {"id": key, **summary}
@@ -181,13 +181,14 @@ def create_app() -> FastAPI:
 
     # Unlike the workspace, the API never stores a preview between requests.
     async def convert(request: Request, count: str, language: Language, output: Output, *,
-                      use_model: bool = False, description: str = ""):
+                      detail: bool, box: str | None, use_model: bool = False, description: str = ""):
         limit = parse_count(count)
         if use_model:
             require_model()
         async with slots:
             ref = await run_in_threadpool(load_reference, await _image_body(request), max_pixels=MAX_PIXELS,
-                                          with_preview=use_model or output == "png")
+                                          with_preview=use_model or output == "png", detail=detail,
+                                          box=[int(v) for v in box.split(",")] if box is not None else None)
             if use_model:
                 result = await run_in_threadpool(extract_style, ref, cfg, count=limit, language=language,
                                                  description=description)
@@ -205,14 +206,15 @@ def create_app() -> FastAPI:
         return result
 
     @app.post("/v1/palette", dependencies=api_dependencies, openapi_extra=IMAGE_BODY, responses=OUTPUTS)
-    async def palette(request: Request, count: str = "auto", language: Language = "zh", format: Output = "json"):
+    async def palette(request: Request, count: str = "auto", language: Language = "zh", format: Output = "json",
+                      detail: bool = False, box: str | None = None):
         """Measure a palette without invoking a model. Count is auto or 1-8."""
-        return await convert(request, count, language, format)
+        return await convert(request, count, language, format, detail=detail, box=box)
 
     @app.post("/v1/extract", dependencies=api_dependencies, openapi_extra=IMAGE_BODY, responses=OUTPUTS)
     async def extract(request: Request, count: str = "auto", language: Language = "zh", format: Output = "json",
-                      description: str = Query("", max_length=1000)):
+                      detail: bool = False, box: str | None = None, description: str = Query("", max_length=1000)):
         """Send the image and measurements to the configured vision model. Count is auto or 1-8."""
-        return await convert(request, count, language, format, use_model=True, description=description)
+        return await convert(request, count, language, format, detail=detail, box=box, use_model=True, description=description)
 
     return app

@@ -162,14 +162,14 @@ async function api(path, { method = 'GET', json, body, headers = {}, signal } = 
   return type.includes('json') ? res.json() : res.blob();
 }
 
-function analyzeFile(file, signal) {
+function analyzeFile(file, signal, detail = state.analysis?.detail || false) {
   const count = encodeURIComponent($('countSelect').value);
-  return api(`/api/analyze?count=${count}`, {
+  return api(`/api/analyze?count=${count}&detail=${detail}`, {
     method: 'POST',
     body: file,
     headers: { 'content-type': file.type || 'application/octet-stream' },
     signal,
-  });
+  }).then((result) => ({ ...result, detail }));
 }
 
 // All work for an image, including a retry after server eviction, ends when the image changes.
@@ -495,6 +495,19 @@ function statCard(name, value, detail) {
 
 function renderStats() {
   const { stats: s, labels: l, candidates } = state.analysis;
+  const regions = state.analysis.regions;
+  $('regions').replaceChildren();
+  if (regions) {
+    const { center, border, horizontal, vertical } = regions;
+    $('regions').append(el('p', {}, tr('中心 / 边缘', 'Center / border') + '  ' + (center || '—') + ' / ' + (border || '—')));
+    for (const [axis, colors] of [['→', horizontal], ['↓', vertical]]) {
+      const stops = colors.map(c => c || 'transparent').join(', ');
+      const value = 'linear-gradient(' + (axis === '→' ? '90' : '180') + 'deg, ' + stops + ')';
+      $('regions').append(el('button', { type:'button', title: value, onclick: () => copy(value),
+        style: { width:'100%', marginBottom:'6px', background:'linear-gradient(90deg, ' + stops + ')', color:'white', textShadow:'0 1px 4px black' }
+      }, axis + tr(' 复制分区渐变', ' Copy band gradient')));
+    }
+  }
   const warm = pct(s.warm_share) || '0%';
   const cool = pct(s.cool_share) || '0%';
   $('stats').replaceChildren(
@@ -721,6 +734,10 @@ function updateControls() {
   $('preview').classList.toggle('can-sample', !$('pickHint').hidden);
   $('archiveNotice').hidden = !state.thumbnailOnly;
   $('attachBtn').disabled = locked;
+  $('detail').disabled = locked;
+  $('cropBtn').disabled = $('pickHint').hidden;
+  $('fullBtn').disabled = locked;
+  if (locked) stopCrop();
 }
 
 function showPreview(url) {
@@ -755,7 +772,7 @@ async function loadFile(file, restore = null, thumbnailOnly = false) {
     image.src = url;
     const archived = thumbnailOnly && Boolean(restore?.candidates && restore.stats && restore.labels);
     const [result, sample] = await Promise.all([
-      archived ? restore : analyzeFile(file, signal),
+      archived ? restore : analyzeFile(file, signal, restore ? Boolean(restore.detail) : $('detail').checked),
       image.decode().then(() => image, () => null),
     ]);
     if (signal.aborted) return;
@@ -765,6 +782,8 @@ async function loadFile(file, restore = null, thumbnailOnly = false) {
       return;
     }
     if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+    $('fullBtn').hidden = file !== cropped;
+    if (file !== cropped) original = cropped = null;
     state.previewUrl = url;
     state.sample = sample;
     showPreview(state.previewUrl);
@@ -814,13 +833,83 @@ async function loadFile(file, restore = null, thumbnailOnly = false) {
   }
 }
 
+// Crop in source pixels so sampling, export and model input use the same region.
+let selecting = false, anchor = null, original = null, cropped = null;
+
+function stopCrop() {
+  selecting = false;
+  anchor = null;
+  $('selection').hidden = true;
+  $('preview').classList.remove('selecting');
+  $('cropBtn').setAttribute('aria-pressed', 'false');
+}
+
+function bindCrop() {
+  const img = $('preview');
+  const point = (event) => {
+    const r = img.getBoundingClientRect();
+    return [Math.max(0, Math.min(1, (event.clientX - r.left) / r.width)),
+            Math.max(0, Math.min(1, (event.clientY - r.top) / r.height))];
+  };
+  $('fullBtn').onclick = () => loadFile(original);
+  $('cropBtn').onclick = () => {
+    if (selecting) return stopCrop();
+    selecting = true;
+    hideLoupe();
+    img.classList.add('selecting');
+    $('cropBtn').setAttribute('aria-pressed', 'true');
+    toast(tr('拖动选择区域，松开后分析。按 Esc 取消。', 'Drag to analyze an area. Esc cancels.'));
+  };
+  window.addEventListener('keydown', e => { if (e.key === 'Escape') stopCrop(); });
+  img.onpointerdown = e => {
+    if (!selecting || !e.isPrimary) return;
+    img.setPointerCapture(e.pointerId);
+    anchor = point(e);
+  };
+  img.onpointercancel = stopCrop;
+  img.onpointermove = e => {
+    if (!anchor || !e.isPrimary) return;
+    const [x, y] = point(e);
+    const [a, b] = anchor;
+    const r = img.getBoundingClientRect();
+    $('selection').hidden = false;
+    Object.assign($('selection').style, {
+      left: img.offsetLeft + Math.min(a, x) * r.width + 'px',
+      top: img.offsetTop + Math.min(b, y) * r.height + 'px',
+      width: Math.abs(a-x) * r.width + 'px', height: Math.abs(b-y) * r.height + 'px',
+    });
+  };
+  img.onpointerup = e => {
+    if (!anchor || !e.isPrimary) return;
+    const [a,b] = anchor, [x,y] = point(e);
+    anchor = null;
+    const { naturalWidth: w, naturalHeight: h } = state.sample;
+    const left = Math.floor(Math.min(a,x)*w), top = Math.floor(Math.min(b,y)*h);
+    const width = Math.ceil(Math.max(a,x)*w)-left, height = Math.ceil(Math.max(b,y)*h)-top;
+    if (width < 2 || height < 2) return;
+    const canvas = el('canvas', {width, height});
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return stopCrop();
+    ctx.drawImage(state.sample, left, top, width, height, 0, 0, width, height);
+    const signal = imageController.signal;
+    canvas.toBlob(blob => {
+      if (signal.aborted || !selecting) return;
+      stopCrop();
+      if (!blob) return toast(tr('无法生成选区', 'Cannot crop this area.'));
+      original ||= state.file;
+      cropped = new File([blob], 'crop.png', {type: blob.type});
+      loadFile(cropped);
+    });
+  };
+}
+
 // ---------- eyedropper ----------
 const pixel = el('canvas', { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
 
 function samplePoint(event) {
   const img = $('preview');
   const { sample } = state;
-  if (!sample || loading || state.busy || state.thumbnailOnly) return null;
+  if (selecting || !sample || loading || state.busy || state.thumbnailOnly) return null;
   const rect = img.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
   const x = Math.floor(((event.clientX - rect.left) / rect.width) * sample.naturalWidth);
@@ -996,6 +1085,8 @@ function saveHistory() {
     id: state.historyId || `h${Date.now().toString(36)}`,
     time: Date.now(),
     fileName: state.fileName,
+    regions: state.analysis.regions,
+    detail: state.analysis.detail,
     sha256,
     width,
     height,
@@ -1248,6 +1339,7 @@ function closeOnBackdrop(dialog) {
 }
 
 function bindEvents() {
+  bindCrop();
   const dropzone = $('dropzone');
   const fileInput = $('fileInput');
   $('uiLangBtn').addEventListener('click', () => renderLanguage(tr('en', 'zh')));

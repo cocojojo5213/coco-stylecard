@@ -49,6 +49,7 @@
             <p id="privacyNote" class="muted" data-en="Only Extract style sends the image to your model.">只有点「提取风格」时，图片才会发给你配置的模型。</p>
           </div>
           <figure class="dz-preview" hidden>
+            <div id="selection" hidden></div>
             <img id="preview" alt="参考图预览" data-en-alt="Reference preview" draggable="false" />
           </figure>
           <div class="dz-drop-mask" aria-hidden="true" data-en="Drop to load this image">松开鼠标载入参考图</div>
@@ -65,6 +66,11 @@
           <input id="originalInput" type="file" accept="image/*" hidden />
         </div>
 
+        <div class="image-tools">
+          <label><input id="detail" type="checkbox" /> <span data-en="Fine accents · next image">精细取色 · 下次载入生效</span></label>
+          <button class="small" id="cropBtn" type="button" disabled data-en="Select area">框选区域</button>
+          <button class="small" id="fullBtn" type="button" hidden data-en="Full image">返回全图</button>
+        </div>
         <div class="options">
           <label><span data-en="Palette size">色卡数量</span>
             <select id="countSelect">
@@ -130,6 +136,7 @@
               <h2 data-en="Image measurements">画面测量</h2>
               <span class="muted small-text" data-en="Estimated from sampled pixels">根据原图像素采样估算</span>
             </div>
+            <div id="regions"></div>
             <div id="stats" class="stats"></div>
             <div class="bar-label muted" data-en="Color coverage">色彩面积分布</div>
             <div id="areaBar" class="area-bar"></div>
