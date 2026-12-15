@@ -155,6 +155,12 @@ If the bilingual reply omits the English prefix, Coco StyleCard asks the model t
 
 When you enter or sample a candidate's exact HEX, the card shows the same cluster share as the automatic palette. For other colors the estimate includes sampled histogram bins within 0.05 OKLab distance. These estimates can overlap.
 
+## Joint extraction
+
+Choose **Combine 2–4 images** or run `coco-stylecard extract first.jpg second.jpg --joint --json`. Each image fits inside a 768 px square. The palette measures visible pixels across the grid, so larger filled areas have more weight. Extract style sends separate padded JPEGs in one model request. Use a provider that supports multiple images. The prompt asks for shared traits in the prefix and per-image differences in `differences`.
+
+The editable **Style breakdown** includes composition, lighting, texture, technique, perspective and transfer guidance when supplied by the model. JSON exports keep these fields.
+
 ## Card library
 
 Use ◐ to switch themes. In History, search by name, tags, category, prompt or HEX. Star favorites and choose Compare on up to three cards. Favorites follow the same 30-entry retention limit. Use Save a copy before editing a saved version. Apply JSON opens an exported card as a new draft on the current reference and recalculates coverage. Save unsaved edits first.

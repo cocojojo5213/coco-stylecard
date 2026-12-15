@@ -27,7 +27,8 @@ const SOURCE_BADGES = {
   model: ['模型挑选 · 像素校验', 'Model picks · Pixel checked'],
   edited: ['已手动调整', 'Edited'],
 };
-const CARD_FIELDS = ['name', 'category', 'subcategory', 'prefix', 'prefixEn', 'descriptor', 'suitableFor', 'variation'];
+const STYLE_FIELDS = ['composition', 'lighting', 'texture', 'technique', 'perspective', 'transfer', 'differences'];
+const CARD_FIELDS = [...STYLE_FIELDS, 'name', 'category', 'subcategory', 'prefix', 'prefixEn', 'descriptor', 'suitableFor', 'variation'];
 const ROLE_EN = {
   主色: 'main',
   辅助色: 'secondary',
@@ -306,7 +307,7 @@ function outputPalette() {
 function cardDocument() {
   const doc = {};
   if (state.card) {
-    for (const key of ['name', 'category', 'subcategory', 'descriptor', 'suitableFor', 'variation', 'prefix']) {
+    for (const key of ['name', 'category', 'subcategory', 'descriptor', 'suitableFor', 'variation', 'prefix', ...STYLE_FIELDS]) {
       if (state.card[key]?.trim()) doc[key] = state.card[key].trim();
     }
     if (doc.category) doc.category = categoryLabel(doc.category, state.lang);
@@ -735,6 +736,7 @@ function updateControls() {
   $('archiveNotice').hidden = !state.thumbnailOnly;
   $('attachBtn').disabled = locked;
   $('detail').disabled = locked;
+  $('jointBtn').disabled = locked;
   $('cropBtn').disabled = $('pickHint').hidden;
   $('fullBtn').disabled = locked;
   if (locked) stopCrop();
@@ -753,7 +755,7 @@ function showPreview(url) {
   $('loupe').hidden = true;
 }
 
-async function loadFile(file, restore = null, thumbnailOnly = false) {
+async function loadFile(file, restore = null, thumbnailOnly = false, joint = 1) {
   if (!file || !(file.type || '').startsWith('image/')) return toast(tr('请选择图片文件', 'Choose an image file.'));
   flushHistorySave();
   imageController.abort();
@@ -793,7 +795,7 @@ async function loadFile(file, restore = null, thumbnailOnly = false) {
       id: archived ? null : result.id,
       file,
       fileName: restore?.fileName || file.name || 'image',
-      analysis: result,
+      analysis: { ...result, joint: restore?.joint || joint },
       thumbnailOnly,
       palette: restore?.palette || result.palette,
       source: restore?.source || 'auto',
@@ -979,7 +981,7 @@ async function extractStyle() {
     const count = $('countSelect').value;
     const language = $('langSelect').value;
     const description = $('description').value;
-    const result = await callWithImage('/api/extract', { count, language, description }, controller.signal);
+    const result = await callWithImage('/api/extract', { count, language, description, joint:state.analysis.joint }, controller.signal);
     if (state.busy !== controller) return;
     flushHistorySave();
     resetSeq++;
@@ -1089,6 +1091,7 @@ function saveHistory() {
     time: Date.now(),
     fileName: state.fileName,
     regions: state.analysis.regions,
+    joint: state.analysis.joint,
     detail: state.analysis.detail,
     sha256,
     width,
@@ -1424,6 +1427,29 @@ function bindEvents() {
     renderHistory();
   };
   bindCrop();
+  $('jointBtn').onclick = () => $('jointInput').click();
+  $('jointInput').onchange = async e => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    if (files.length < 2 || files.length > 4) return toast(tr('请选择 2 至 4 张图片','Choose 2–4 images'));
+    const signal = imageController.signal;
+    const sheet = el('canvas', {width:1536, height:files.length === 2 ? 768 : 1536});
+    const ctx = sheet.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    try {
+      for (const [i,file] of files.entries()) {
+        const image = await createImageBitmap(file);
+        const k = Math.min(1,768/image.width,768/image.height);
+        const w = Math.max(1,Math.round(image.width*k)), h = Math.max(1,Math.round(image.height*k));
+        ctx.drawImage(image, i%2*768+Math.floor((768-w)/2), Math.floor(i/2)*768+Math.floor((768-h)/2), w,h);
+        image.close();
+        if (signal.aborted) return;
+      }
+      const blob = await new Promise(resolve => sheet.toBlob(resolve));
+      if (!blob) throw new Error();
+      if (!signal.aborted && !state.busy) loadFile(new File([blob], 'joint.png', {type:blob.type}), null, false, files.length);
+    } catch { toast(tr('无法读取这组图片','Could not read this image set')); }
+  };
   const dropzone = $('dropzone');
   const fileInput = $('fileInput');
   $('uiLangBtn').addEventListener('click', () => renderLanguage(tr('en', 'zh')));

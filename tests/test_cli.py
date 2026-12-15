@@ -135,6 +135,19 @@ class CliTest(unittest.TestCase):
         self.assertEqual(colors("--box", "0", "0", "10", "100"), ["#FF6A2A"])
         self.assertEqual(run("palette", path, "--box", "1", "0", "1001", "2")[0], 1)
 
+    def test_joint_uses_each_image_and_exports_structure(self):
+        reply = {"name": "雾", "prefix": "柔光", "lighting": "漫射光", "differences": "第二张更暖",
+                 "palette": [{"role": "主色", "id": "C1"}]}
+        with patch("stylecard.cli.load_config", return_value={"model":"test"}), \
+                patch("stylecard.extract.providers.chat", return_value=json.dumps(reply)) as chat:
+            code, out, err = run("extract", str(self.dir), "--joint", "--json")
+            self.assertEqual(code, 0, err)
+            request = chat.call_args.args[1]
+            self.assertEqual([p["type"] for p in request["messages"][0]["content"]], ["image", "image", "text"])
+            self.assertEqual(json.loads(out)["lighting"], "漫射光")
+            self.assertEqual(len(json.loads(out)["files"]), 2)
+            self.assertEqual(run("extract", str(self.dir / "a.png"), "--joint")[0], 2)
+
     def test_missing_path(self):
         code, _, err = run("palette", str(self.dir / "missing.jpg"))
         self.assertEqual(code, 2)

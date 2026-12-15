@@ -67,6 +67,18 @@ class WorkspaceTest(unittest.TestCase):
         page.reload()
         expect(page.locator("html")).to_have_class("dark")
 
+    def test_joint_workspace(self):
+        page = self.page
+        page.locator("#jointInput").set_input_files([DOCS / "sunset.png", DOCS / "tidal-light.png"])
+        expect(page.locator("#imgMeta")).to_have_text("1536 × 768")
+        page.route("**/api/extract", lambda r: r.fulfill(json={
+            "card":{"name":"Joint", "lighting":"Soft", "prefix":"Ink"},
+            "palette":[{"role":"main","hex":"#568486","share":0.2}], "model":"mock", "seconds":1}))
+        with page.expect_request("**/api/extract") as req:
+            page.locator("#extractBtn").click()
+        self.assertEqual(req.value.post_data_json["joint"], 2)
+        expect(page.locator("#f-lighting")).to_have_value("Soft")
+
     def test_crop_and_return(self):
         page = self.page
         page.locator("#cropBtn").click()

@@ -11,7 +11,7 @@ from pathlib import Path
 from . import BRAND, __version__, providers
 from .color import hex_to_rgb, measurement_line
 from .config import DEFAULTS, apply_settings, load_config, public_settings, read_saved, save_config
-from .extract import card_document, extract_style, load_reference
+from .extract import card_document, extract_style, joint_reference, load_reference
 from .i18n import message_language, tr
 from .imaging import find_images
 from .prompt import LANGUAGES, format_prompt
@@ -108,12 +108,17 @@ def cmd_extract(args) -> int:
     results, failed = [], 0
     used: set[Path] = set()
     images = find_images(args.paths, args.recursive)
-    for i, path in enumerate(images, 1):
+    if args.joint and (args.box or not 2 <= len(images) <= 4):
+        raise ValueError("--joint requires 2–4 images without --box / 联合提取需要 2 至 4 张完整图片")
+    batch = [images[0].with_name("joint.png")] if args.joint else images
+    for i, path in enumerate(batch, 1):
         if not args.json:
-            print(f"[{i}/{len(images)}] {path.name} …", flush=True)
+            print(f"[{i}/{len(batch)}] {path.name} …", flush=True)
         try:
-            ref = load_reference(path, box=args.box, detail=args.detail)
-            result = extract_style(ref, cfg, count=args.count, language=args.lang, description=args.describe or "")
+            ref = (joint_reference(images, detail=args.detail) if args.joint else
+                   load_reference(path, box=args.box, detail=args.detail))
+            result = extract_style(ref, cfg, count=args.count, language=args.lang, description=args.describe or "",
+                                   joint=len(images) if args.joint else 1)
             card, palette = result["card"], result["palette"]
             doc = card_document(card, palette)
             if args.out is not None:
@@ -125,7 +130,7 @@ def cmd_extract(args) -> int:
             print(f"{path}  {tr('失败：', 'Failed: ')}{err}", file=sys.stderr)
             continue
         if args.json:
-            results.append({"file": str(path), **doc})
+            results.append({**({"files": list(map(str, images))} if args.joint else {"file": str(path)}), **doc})
             continue
         duration = tr(f"（{result['seconds']} 秒）", f"({result['seconds']} s)")
         print(f"  {card['name']}  ·  {card['category']} / {card['subcategory']}  {duration}")
@@ -201,6 +206,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("extract", help="extract a style card with your vision model")
     add_inputs(p)
     language_flag(p, LANGUAGES)
+    p.add_argument("--joint", action="store_true", help="extract one shared style from 2–4 images")
     p.add_argument("-d", "--describe", help="optional description of the image to guide the analysis")
     p.add_argument("-o", "--out", type=Path, nargs="?", const=True, metavar="DIR",
                    help="save <name>.stylecard.json and .png (next to each image, or into DIR)")

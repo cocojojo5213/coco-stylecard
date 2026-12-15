@@ -15,6 +15,7 @@ CATEGORY_EN = {
     "特殊与混合媒介": "Mixed media",
 }
 CATEGORIES = tuple(CATEGORY_EN)
+STYLE_FIELDS = ("composition", "lighting", "texture", "technique", "perspective", "transfer", "differences")
 LANGUAGES = ("zh", "en", "bilingual")
 
 _EXAMPLE_ZH = {
@@ -98,6 +99,7 @@ def build_system_prompt(language: str = "zh", count="auto") -> str:
 - category：从 {categories} 中原样选一个。
 - subcategory：简短的技法或流派名。
 - descriptor：一句话写出从画面中观察到的依据。
+- 另提供以下独立字符串字段，每项写一个可观察的具体特征：composition 构图与留白、lighting 光线与明暗、texture 材质、technique 技法与边缘、perspective 视角与景深、transfer 更换主体时应保留和替换的元素。无法判断时留空。
 - suitableFor：适合用这个风格表现的题材或场景。
 - variation：保留风格核心时可以尝试的一种变化。
 - prefix：可以直接拼进生图提示词的短语，用逗号分隔。最有辨识度的媒介和技法放在最前，然后写光线、色调、材质和后期。不要写 HEX 色值。
@@ -258,6 +260,9 @@ def normalize_card(raw: dict, candidates: list[Swatch], hist: Histogram | None =
         "prefix": _text(raw, "prefix", "prompt"),
         "prefixEn": _text(raw, "prefix_en", "prefixEn", "prompt_en"),
     }
+    for key in STYLE_FIELDS:
+        if value := _text(raw, key):
+            card[key] = value
     if not card["name"] or not card["prefix"]:
         raise ValueError(tr("模型返回的风格卡缺少名称或风格前缀", "The model omitted the style name or prompt prefix."))
     if language == "bilingual" and not re.search("[a-zA-Z]", card["prefixEn"]):

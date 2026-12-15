@@ -11,7 +11,7 @@ from PIL import Image
 from . import providers
 from .color import Analysis, analyze, describe_stats, select_palette
 from .imaging import analysis_pixels, jpeg_base64, open_image, preview_image
-from .prompt import build_repair_request, build_request, localized_palette, normalize_card, parse_model_json
+from .prompt import STYLE_FIELDS, build_repair_request, build_request, localized_palette, normalize_card, parse_model_json
 
 
 @dataclass
@@ -74,14 +74,32 @@ def load_reference(source, *, max_pixels: int | None = None, with_preview: bool 
         if len(box) != 4 or not (0 <= box[0] < box[2] <= img.width and 0 <= box[1] < box[3] <= img.height):
             raise ValueError("Invalid crop box / 选区超出图片范围")
         img = img.crop(tuple(box))
+    return _measure(img, with_preview, detail)
+
+
+def _measure(img, with_preview, detail):
     pixels = analysis_pixels(img, 720 if detail else 360)
     analysis = analyze(pixels, k=28 if detail else 18, detail=detail)
     return Reference(img.width, img.height, analysis, preview_image(img) if with_preview else None,
                      regions=region_colors(img) if detail else None)
 
 
+def joint_reference(paths, *, detail=False) -> Reference:
+    """Build the same two-column transparent grid as the web workspace."""
+    if not 2 <= len(paths) <= 4:
+        raise ValueError("Choose 2–4 images / 请选择 2 至 4 张图片")
+    sheet = Image.new("RGBA", (1536, 768 if len(paths) == 2 else 1536))
+    for i, path in enumerate(paths):
+        image = open_image(path).convert("RGBA")
+        image.thumbnail((768, 768), Image.Resampling.NEAREST, reducing_gap=None)
+        x = i % 2 * 768 + (768 - image.width) // 2
+        y = i // 2 * 768 + (768 - image.height) // 2
+        sheet.paste(image, (x, y))
+    return _measure(sheet, True, detail)
+
+
 def extract_style(ref: Reference, cfg: dict, *, count="auto", language: str = "zh", description: str = "",
-                  timeout: float = 180, on_retry=None) -> dict:
+                  timeout: float = 180, on_retry=None, joint: int = 1) -> dict:
     """Asks the vision model for a style card grounded in the measurements and candidate colors.
     An unusable answer is sent back once for repair."""
     a = ref.analysis
@@ -94,6 +112,19 @@ def extract_style(ref: Reference, cfg: dict, *, count="auto", language: str = "z
         language=language,
         count=count,
     )
+    if joint != 1:
+        if joint not in (2, 3, 4) or ref.preview.size != (1536, 768 if joint == 2 else 1536):
+            raise ValueError("Invalid reference grid / 多图布局无效")
+        content = request["messages"][0]["content"]
+        images = []
+        for i in range(int(joint)):
+            left, top = i % 2 * 768, i // 2 * 768
+            mime, data = jpeg_base64(ref.preview.crop((left, top, left + 768, top + 768)))
+            images.append({"type": "image", "mime": mime, "data": data})
+        content[:1] = images
+        request["system"] += (f"\n本次有 {joint} 张独立参考图。忽略白色补边。测量按各图在拼版中可见像素面积汇总。"
+                              "逐张比较配色、光影、构图和肌理，prefix 只写共性，differences 字段按图号描述差异。"
+                              "若共性有限请明确说明，不要将一张图的特征误判为共同风格。")
     started = time.monotonic()
     text = providers.chat(cfg, request, timeout)
     attempts = 1
@@ -118,7 +149,7 @@ def card_document(card: dict | None, palette: list[dict]) -> dict:
     """The exported style card: style fields plus the palette."""
     doc = {}
     if card:
-        doc = {k: card[k] for k in ("name", "category", "subcategory", "descriptor", "suitableFor", "variation", "prefix") if card.get(k)}
+        doc = {k: card[k] for k in ("name", "category", "subcategory", "descriptor", "suitableFor", "variation", "prefix", *STYLE_FIELDS) if card.get(k)}
         if card.get("prefixEn"):
             doc["prefix_en"] = card["prefixEn"]
     doc["palette"] = [{"role": p["role"], "hex": p["hex"], "share": p.get("share")} for p in palette]

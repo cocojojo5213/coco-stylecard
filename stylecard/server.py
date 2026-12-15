@@ -118,7 +118,8 @@ def reference_action(action: str, ref: Reference, body: dict, cfg: dict | None =
     if action == "extract" and cfg is not None:
         language = body.get("language") if body.get("language") in LANGUAGES else "zh"
         description = str(body.get("description") or "")[:1000]
-        return extract_style(ref, cfg, count=parse_count(body.get("count")), language=language, description=description)
+        return extract_style(ref, cfg, count=parse_count(body.get("count")), language=language, description=description,
+                             joint=body.get("joint", 1))
     if action == "card":
         card = body.get("card") if isinstance(body.get("card"), dict) else None
         if card:
