@@ -107,7 +107,7 @@ def _fit(text: str, font, width: float) -> str:
 def _share(v: float) -> str:
     if v >= 0.1:
         return f"{v * 100:.0f}%"
-    return f"{v * 100:.1f}%" if v >= 0.001 else ""
+    return f"{v * 100:.1f}%" if v >= 0.001 else (f"{v * 100:.2f}%" if v > 0 else "")
 
 
 def render_card(image: Image.Image, palette: list[dict], card: dict | None = None, stats: dict | None = None,

@@ -223,7 +223,7 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-const pct = (v) => (v >= 0.1 ? `${Math.round(v * 100)}%` : v >= 0.001 ? `${(v * 100).toFixed(1)}%` : '');
+const pct = (v) => (v >= 0.1 ? `${Math.round(v * 100)}%` : v >= 0.001 ? `${(v * 100).toFixed(1)}%` : v > 0 ? `${(v * 100).toFixed(2)}%` : '');
 const safeName = (s) => (s || 'stylecard').replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'stylecard';
 
 function lightness(hex) {
@@ -297,7 +297,15 @@ function promptPrefix() {
 }
 
 function promptText() {
-  return [promptPrefix(), paletteLine(state.palette, state.lang)].filter(Boolean).join('\n');
+  const mode = $('promptMode').value;
+  const parts = [promptPrefix()];
+  if (mode === 'full' && state.card) {
+    for (const key of STYLE_FIELDS) {
+      if (key !== 'differences' && state.card[key]?.trim()) parts.push(state.card[key].trim());
+    }
+  }
+  if (mode !== 'short') parts.push(paletteLine(state.palette, state.lang));
+  return parts.filter(Boolean).join('\n');
 }
 
 function outputPalette() {
@@ -735,6 +743,7 @@ function updateControls() {
   $('preview').classList.toggle('can-sample', !$('pickHint').hidden);
   $('archiveNotice').hidden = !state.thumbnailOnly;
   $('attachBtn').disabled = locked;
+  $('saveSource').disabled = state.thumbnailOnly || locked;
   $('detail').disabled = locked;
   $('jointBtn').disabled = locked;
   $('cropBtn').disabled = $('pickHint').hidden;
@@ -1133,6 +1142,11 @@ const compared = new Set();
 function libraryTools(item) {
   const update = (changes) => writeHistory(readHistory().map(i => i.id === item.id ? {...i, ...changes} : i));
   return el('div', {class:'library-actions'},
+    el('button', {type:'button', class:'small', disabled:!state.file || loading || Boolean(state.busy),
+      onclick:() => {
+        $('historyDialog').close();
+        applyStyle({ ...item.card, palette:item.palette });
+      }}, tr('套用','Apply')),
     el('button', {type:'button', class:'small', 'aria-label':tr('收藏','Favorite'),
       'aria-pressed':String(Boolean(item.favorite)), onclick:() => {
         if (update({favorite:!item.favorite})) renderHistory();
@@ -1161,6 +1175,14 @@ function renderHistory() {
   const query = $('searchCards').value.trim().toLowerCase();
   const items = all.filter(i => ($('stars').getAttribute('aria-pressed') !== 'true' || i.favorite) &&
     [i.fileName, i.tags, ...Object.values(i.card || {}), ...i.palette.map(p => p.hex)].join(' ').toLowerCase().includes(query));
+  $('exportSet').disabled = !items.length;
+  $('exportSet').onclick = () => {
+    const cards = items.map(i => {
+      const { prefixEn, ...card } = i.card || {};
+      return { ...card, prefix_en: prefixEn, tags:i.tags, palette:i.palette.map(({role, hex, share}) => ({role, hex, share})) };
+    });
+    download(new Blob([JSON.stringify({format:'coco-stylecard/1',cards}, null, 2)], {type:'application/json'}), 'styles.json');
+  };
   $('historyEmpty').textContent = all.length ? tr('无匹配结果','No matching cards') : tr('还没有记录','No saved cards yet');
   $('historyEmpty').hidden = items.length > 0;
   $('clearHistoryBtn').hidden = !items.length || items.length !== all.length;
@@ -1380,10 +1402,27 @@ async function applyCard(file) {
   if (!file || loading || state.busy) return;
   const signal = imageController.signal;
   try {
-    if (file.size > 1024 * 1024) throw new Error();
+    if (file.size > 5 * 1024 * 1024) throw new Error();
     const doc = JSON.parse(await file.text());
     if (signal.aborted || state.busy) return;
-    if (!Array.isArray(doc.palette) || !doc.palette.length || doc.palette.length > 12) throw new Error();
+    if (doc.format === 'coco-stylecard/1' && Array.isArray(doc.cards) && doc.cards.length && doc.cards.length <= HISTORY_MAX) {
+      $('packList').replaceChildren(...doc.cards.map((entry, idx) => el('button', {
+        type:'button', onclick:() => {
+          $('packDialog').close();
+          if (!signal.aborted) applyStyle(entry);
+        }
+      }, [String(idx + 1), entry.name, entry.tags, entry.prefix?.slice(0,50)].filter(Boolean).join(' · '))));
+      $('packDialog').showModal();
+    } else applyStyle(doc);
+  } catch {
+    toast(tr('请选择有效的风格卡 JSON','Choose a valid style card JSON file.'));
+  }
+}
+
+function applyStyle(doc) {
+  if (state.busy || loading || !state.file) return;
+  try {
+    if (!Array.isArray(doc.palette) || doc.palette.length > 12) throw new Error();
     const palette = doc.palette.map(p => {
       if (typeof p.hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(p.hex) || typeof p.role !== 'string') throw new Error();
       return {role:p.role.slice(0,20), hex:p.hex.toUpperCase(), share:null};
@@ -1394,6 +1433,7 @@ async function applyCard(file) {
       const value = key === 'prefixEn' ? doc.prefix_en ?? doc.prefixEn : doc[key];
       if (typeof value === 'string') card[key] = value.slice(0,2000);
     }
+    if (!palette.length && !Object.keys(card).length) throw new Error();
     flushHistorySave();
     Object.assign(state, {palette, card:Object.keys(card).length ? card : null, historyId:null, model:''});
     markEdited(false);
@@ -1406,6 +1446,9 @@ async function applyCard(file) {
 }
 
 function bindEvents() {
+  $('saveSource').onclick = () => download(state.file, state.file.name || 'reference.png');
+  $('closePack').onclick = () => $('packDialog').close();
+  $('promptMode').onchange = renderPrompt;
   const root = document.documentElement;
   try { root.classList.toggle('dark', localStorage.getItem('stylecard.theme') === 'dark'); } catch {}
   $('themeBtn').onclick = () => {
@@ -1516,7 +1559,7 @@ function bindEvents() {
     });
   }
   window.addEventListener('paste', (e) => {
-    if ($('settingsDialog').open || $('apiGuide').open) return;
+    if ($('settingsDialog').open || $('apiGuide').open || $('packDialog').open) return;
     const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'));
     if (!item) return;
     e.preventDefault();

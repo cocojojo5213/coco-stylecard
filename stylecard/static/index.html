@@ -193,6 +193,11 @@
               <button id="manualCardBtn" class="ghost small" type="button" data-en="Write a style card">手动填写风格卡</button>
               <button id="copyPromptBtn" class="primary small" type="button" data-en="Copy prompt">复制提示词</button>
             </div>
+            <select id="promptMode" aria-label="提示词格式" data-en-label="Prompt format">
+              <option value="standard" data-en="Style + palette">风格与配色</option>
+              <option value="short" data-en="Style only">仅风格</option>
+              <option value="full" data-en="Detailed · include original notes">详细版 · 附原文拆解</option>
+            </select>
             <pre id="promptOut" class="prompt-out"></pre>
             <div class="exports">
               <button id="downloadPngBtn" type="button" data-en="Download PNG">下载色卡图</button>
@@ -201,6 +206,7 @@
               <button id="copyCssBtn" type="button" data-en="Copy CSS">复制 CSS 变量</button>
               <button id="importBtn" type="button" data-en="Apply JSON">应用 JSON</button>
               <input id="cardFile" type="file" accept=".json" hidden />
+              <button id="saveSource" type="button" data-en="Save reference">保存参考图</button>
               <button id="copyVersion" type="button" data-en="Save a copy">另存版本</button>
               <button id="saveHistoryBtn" type="button" data-en="Save to history">存入历史</button>
             </div>
@@ -300,6 +306,14 @@
       </div>
     </dialog>
 
+    <dialog id="packDialog" class="dialog">
+      <div class="dialog-shell">
+        <div class="dialog-head"><h2 data-en="Choose a style to apply">选择要应用的风格</h2>
+          <span class="spacer"></span><button id="closePack" type="button" data-en="Close">关闭</button>
+        </div>
+        <div class="dialog-body" id="packList"></div>
+      </div>
+    </dialog>
     <dialog id="historyDialog" class="dialog wide-dialog" aria-labelledby="historyTitle">
       <div class="dialog-shell">
         <div class="dialog-head">
@@ -313,6 +327,7 @@
             <input id="searchCards" type="search" placeholder="搜索名称、分类、标签、色号或提示词" data-en-placeholder="Search names, categories, tags, colors or prompts" />
             <button type="button" id="stars" aria-pressed="false" data-en="★ Favorites">★ 收藏</button>
           </div>
+          <button id="exportSet" class="small" type="button" data-en="Export matching cards">导出筛选结果</button>
           <div id="comparison"></div>
           <p id="historyEmpty" class="muted" data-en="No entries yet. Extract a style or choose Save to history to keep a card in this browser.">还没有记录。提取风格或点「存入历史」后会保存在当前浏览器里。</p>
           <ul id="historyList" class="history-list"></ul>
