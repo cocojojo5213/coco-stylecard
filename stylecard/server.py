@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import mimetypes
 import os
@@ -69,6 +70,12 @@ class ReferenceStore:
             self._items.pop(key, None)
 
 
+def analyze_upload(data: bytes | bytearray, count, *, max_pixels: int | None = None) -> tuple[Reference, dict]:
+    """The browser can reattach the exact original without persisting the file."""
+    ref = load_reference(data, max_pixels=max_pixels)
+    return ref, {**ref.summary(count), "sha256": hashlib.sha256(data).hexdigest()}
+
+
 def parse_count(value):
     if value in (None, "", "auto"):
         return "auto"
@@ -105,7 +112,9 @@ def reference_action(action: str, ref: Reference, body: dict, cfg: dict | None =
         hex_ = normalize_hex(body.get("hex"))
         if not hex_:
             raise HttpError(400, tr("颜色无效", "Invalid color."))
-        return {"hex": hex_, "share": round(coverage(hex_, ref.analysis.histogram), 5)}
+        candidate = next((c for c in ref.analysis.candidates if c.hex == hex_), None)
+        share = candidate.share if candidate else coverage(hex_, ref.analysis.histogram)
+        return {"hex": hex_, "share": round(share, 5)}
     if action == "extract" and cfg is not None:
         language = body.get("language") if body.get("language") in LANGUAGES else "zh"
         description = str(body.get("description") or "")[:1000]
@@ -197,8 +206,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"models": providers.list_models(cfg)})
         if route == "POST /api/analyze":
             count = parse_count(parse_qs(url.query).get("count", ["auto"])[0])
-            ref = load_reference(self._read_body(MAX_IMAGE_BYTES))
-            return self._json(200, {"id": self.store.add(ref), **ref.summary(count)})
+            ref, summary = analyze_upload(self._read_body(MAX_IMAGE_BYTES), count)
+            return self._json(200, {"id": self.store.add(ref), **summary})
         if route in ("POST /api/palette", "POST /api/locate", "POST /api/extract", "POST /api/card"):
             body = self._read_json()
             ref = self.store.get(body.get("id"))

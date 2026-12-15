@@ -59,6 +59,11 @@
           <span id="pickHint" class="hint" data-en="Click the image to sample a color">点击图片可吸取颜色加入色卡</span>
           <span id="imgMeta" class="muted small-text mono"></span>
         </div>
+        <div id="archiveNotice" class="source-meta" hidden>
+          <span class="hint" data-en="Thumbnail only. Attach the original to sample pixels, reset the palette or extract again.">当前仅有缩略图。关联原图后可取色、重置色卡或重新提取。</span>
+          <button id="attachBtn" class="small" type="button" data-en="Attach original">关联原图</button>
+          <input id="originalInput" type="file" accept="image/*" hidden />
+        </div>
 
         <div class="options">
           <label><span data-en="Palette size">色卡数量</span>

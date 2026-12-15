@@ -260,6 +260,9 @@ def normalize_card(raw: dict, candidates: list[Swatch], hist: Histogram | None =
     }
     if not card["name"] or not card["prefix"]:
         raise ValueError(tr("模型返回的风格卡缺少名称或风格前缀", "The model omitted the style name or prompt prefix."))
+    if language == "bilingual" and not re.search("[a-zA-Z]", card["prefixEn"]):
+        raise ValueError(tr("双语风格卡缺少英文提示词，请补充英文 prefix_en",
+                            "The bilingual card needs an English prompt in prefix_en."))
     if language == "en":
         card["category"] = CATEGORY_EN[card["category"]]
     limit = 7 if count == "auto" else max(1, min(8, int(count)))

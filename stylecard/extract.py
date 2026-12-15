@@ -15,17 +15,19 @@ from .prompt import build_repair_request, build_request, localized_palette, norm
 
 @dataclass
 class Reference:
-    """A reference image: its local color analysis plus a ≤1536px RGB preview."""
+    """Local color analysis with an optional ≤1536px RGB preview."""
 
     width: int
     height: int
     analysis: Analysis
-    preview: Image.Image
+    preview: Image.Image | None
     _model_image: tuple[str, str] | None = field(default=None, repr=False)
 
     @property
     def model_image(self) -> tuple[str, str]:
         if self._model_image is None:
+            if self.preview is None:
+                raise ValueError("Style extraction requires a preview.")
             self._model_image = jpeg_base64(self.preview)
         return self._model_image
 
@@ -42,10 +44,10 @@ class Reference:
         }
 
 
-def load_reference(source, *, max_pixels: int | None = None) -> Reference:
-    """Opens an image (bytes or path) and runs the local, pixel-based analysis."""
+def load_reference(source, *, max_pixels: int | None = None, with_preview: bool = True) -> Reference:
+    """Analyze bytes or a path. Summary-only callers can skip rendering the preview."""
     img = open_image(source, max_pixels=max_pixels)
-    return Reference(img.width, img.height, analyze(analysis_pixels(img)), preview_image(img))
+    return Reference(img.width, img.height, analyze(analysis_pixels(img)), preview_image(img) if with_preview else None)
 
 
 def extract_style(ref: Reference, cfg: dict, *, count="auto", language: str = "zh", description: str = "",

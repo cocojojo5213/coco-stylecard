@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import os
@@ -107,6 +108,7 @@ class HostedTest(unittest.IsolatedAsyncioTestCase):
     async def test_browser_can_edit_and_export_without_model(self):
         headers = {**self.web_headers, "Content-Type": "image/png"}
         data = (await self.client.post("/api/analyze", headers=headers, content=self.image)).json()
+        self.assertEqual(data["sha256"], hashlib.sha256(self.image).hexdigest())
         body = {"id": data["id"], "count": 3}
         result = await self.client.post("/api/palette", headers=headers, json=body)
         self.assertEqual(result.status_code, 415)
@@ -120,10 +122,13 @@ class HostedTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(Upstream.calls, [])
 
     async def test_api_is_stateless(self):
-        result = await self.client.post("/v1/palette?count=3&language=en", headers=self.api_headers, content=self.image)
+        with patch("stylecard.extract.preview_image") as preview:
+            result = await self.client.post("/v1/palette?count=3&language=en", headers=self.api_headers, content=self.image)
+            preview.assert_not_called()
         self.assertEqual(result.status_code, 200)
         data = result.json()
         self.assertNotIn("id", data)
+        self.assertNotIn("sha256", data)
         self.assertEqual(len(data["palette"]), 3)
         self.assertEqual(data["palette"][0]["role"], "main")
         self.assertTrue(all(label.isascii() for label in data["labels"].values()))

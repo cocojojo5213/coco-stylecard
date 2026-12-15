@@ -20,7 +20,7 @@ from .imaging import png_bytes
 from .prompt import format_prompt
 from .providers import ProviderError
 from .render import render_card
-from .server import CSP, MAX_JSON_BYTES, STATIC_DIR, HttpError, ReferenceStore, parse_count, reference_action
+from .server import CSP, MAX_JSON_BYTES, STATIC_DIR, HttpError, ReferenceStore, analyze_upload, parse_count, reference_action
 
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 PREVIEW_SECONDS = 10 * 60
@@ -61,13 +61,12 @@ async def _json(request: Request) -> dict:
     return data
 
 
-async def _image(request: Request):
+async def _image_body(request: Request) -> bytearray:
     content_type = request.headers.get("content-type", "application/octet-stream").split(";")[0]
     if not content_type.startswith("image/") and content_type != "application/octet-stream":
         raise HttpError(415, tr("请直接发送图片二进制，Content-Type 使用 image/* 或 application/octet-stream",
                                 "Send raw image bytes as image/* or application/octet-stream."))
-    data = await _body(request, MAX_UPLOAD)
-    return await run_in_threadpool(load_reference, data, max_pixels=MAX_PIXELS)
+    return await _body(request, MAX_UPLOAD)
 
 
 def _settings():
@@ -163,8 +162,7 @@ def create_app() -> FastAPI:
     async def analyze(request: Request, count: str = "auto"):
         limit = parse_count(count)
         async with slots:
-            ref = await _image(request)
-            summary = await run_in_threadpool(ref.summary, limit)
+            ref, summary = await run_in_threadpool(analyze_upload, await _image_body(request), limit, max_pixels=MAX_PIXELS)
         key = store.add(ref)
         asyncio.get_running_loop().call_later(PREVIEW_SECONDS, store.discard, key)
         return {"id": key, **summary}
@@ -188,7 +186,8 @@ def create_app() -> FastAPI:
         if use_model:
             require_model()
         async with slots:
-            ref = await _image(request)
+            ref = await run_in_threadpool(load_reference, await _image_body(request), max_pixels=MAX_PIXELS,
+                                          with_preview=use_model or output == "png")
             if use_model:
                 result = await run_in_threadpool(extract_style, ref, cfg, count=limit, language=language,
                                                  description=description)

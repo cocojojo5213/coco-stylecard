@@ -20,7 +20,7 @@ Choose **Try a sample image** to follow along. The five swatches come from the i
 
 - **Measured swatches.** Each automatic HEX value comes from a sampled pixel. OKLab clustering estimates how much of the image it represents.
 - **Image measurements.** See brightness, contrast, saturation, warm/cool balance and tonal distribution alongside your palette.
-- **Editable cards.** Pick colors with the eyedropper, drag to reorder, rename roles and save cards in browser history.
+- **Editable cards.** Pick colors with the eyedropper, drag to reorder, rename roles and save cards in browser history. While a model is running, editing pauses. Choose **Cancel** to resume editing the current card.
 - **Optional AI.** Give your vision model the measured palette and image statistics. The app checks its color choices against the image.
 - **English and Chinese.** Switch the interface without reloading. Choose the model output language separately, including a bilingual prompt option.
 - **Multiple formats.** Copy prompt text or CSS variables, download PNG and JSON, or process a folder from the CLI.
@@ -115,6 +115,8 @@ coco-stylecard serve --port 5178                         # local web UI without 
 
 Run `coco-stylecard <command> -h` to see every option. With `--card` or `--out` and no directory, outputs go next to the input. Names shared by several images in one batch get numbered suffixes. A bad image is reported on stderr without stopping the rest of the batch; the exit code is 1 if any image failed.
 
+Folder scans skip names ending in `.palette.png` and `.stylecard.png`, including in subfolders. Pass a card's path explicitly to analyze it. Text and JSON palette requests skip preview generation unless you also request a PNG.
+
 ## Output
 
 The **Copy prompt** action combines the style prefix and palette. Here is the result from the [demo card](docs/tidal-light.json):
@@ -139,6 +141,16 @@ The exported JSON contains these fields when available:
 
 In the web UI, **Output language** selects the language for the next extraction. On the CLI and API, `zh` is the default, `en` selects English, and `bilingual` for style extraction requests Chinese text plus an English prefix. Changing the interface language does not translate text you entered.
 
+If the bilingual reply omits the English prefix, Coco StyleCard asks the model to repair the response once. An incomplete second response produces an error.
+
+When you enter or sample a candidate's exact HEX, the card shows the same cluster share as the automatic palette. For other colors the estimate includes sampled histogram bins within 0.05 OKLab distance. These estimates can overlap.
+
+## Restoring a saved card
+
+History keeps up to 30 cards, their measurements, thumbnails and a SHA-256 fingerprint of each original in this browser. The open tab also keeps up to 64 MiB of original files in memory. Reloading the page releases those files.
+
+When only the thumbnail is available, you can still edit the card and export it. PNG exports use the thumbnail with the saved measurements. Choose **Attach original** to restore the full image for pixel sampling, palette resets and model extraction without losing your edits. New cards require the same file bytes. For older cards without a fingerprint, the app checks the saved candidate colors and their shares.
+
 ## How it works
 
 1. **Sampling.** Pixels with alpha below 128 are excluded first. Up to 129,600 unblended pixels are sampled deterministically across the image, so a fine black-and-white pattern is not averaged into gray. The pixels go into a 15-bit histogram (5 bits per channel).
@@ -160,7 +172,7 @@ In the web UI, **Output language** selects the language for the next extraction.
 
 - The local launcher binds to `127.0.0.1` and rejects foreign hosts and origins. Local palette analysis stays on your computer.
 - In hosted mode, images go to your own server for analysis. The service does not write uploads to disk or read the desktop configuration. The model key stays on the server.
-- Only an explicit style extraction sends an image to the configured model. History stores cards and thumbnails in the current browser. Restoring preserves the saved results; reanalysis uses the thumbnail unless you upload the original again.
+- Only an explicit style extraction sends an image to the configured model. History does not persist full original files. See [Restoring a saved card](#restoring-a-saved-card).
 
 ## Development
 
@@ -170,6 +182,14 @@ python -m unittest discover -s tests -t .
 ```
 
 Local mode needs only NumPy and Pillow. The optional server extra adds FastAPI and Uvicorn. The web UI is plain HTML, CSS and JavaScript without a build step. Tests use a local simulated model provider.
+
+To run the optional browser tests, install Playwright and Chromium. If you already have a compatible browser, set `STYLECARD_TEST_BROWSER` to its executable path and skip the Chromium download.
+
+```bash
+python -m pip install playwright
+python -m playwright install chromium
+python -m tests.browser
+```
 
 ## Credits
 

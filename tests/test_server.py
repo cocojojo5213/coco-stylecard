@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import http.client
 import io
 import json
@@ -168,6 +169,7 @@ class ServerTest(unittest.TestCase):
 
     def test_analyze_palette_locate_and_card(self):
         data = self.analyze()
+        self.assertEqual(data["sha256"], hashlib.sha256(png_of(scene())).hexdigest())
         self.assertEqual((data["width"], data["height"]), (400, 250))
         roles = {p["role"] for p in data["palette"]}
         self.assertTrue({"主色", "辅助色", "点缀色"} <= roles)
@@ -186,10 +188,23 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/palette", {"id": "nope"})[0], 404)
         self.assertEqual(self.request("POST", "/api/analyze", b"not an image", content_type="image/png")[0], 400)
 
+    def test_manual_candidate_matches_cluster_area_on_a_gradient(self):
+        buf = io.BytesIO()
+        Image.frombytes("L", (256, 100), bytes(range(256)) * 100).save(buf, "PNG")
+        status, _, data = self.request("POST", "/api/analyze", buf.getvalue(), content_type="image/png")
+        self.assertEqual(status, 200)
+        for swatch in data["candidates"]:
+            status, _, result = self.request("POST", "/api/locate", {"id": data["id"], "hex": swatch["hex"].lower()})
+            self.assertEqual(status, 200)
+            self.assertEqual(result["share"], swatch["share"])
+        status, _, result = self.request("POST", "/api/locate", {"id": data["id"], "hex": "#FF0000"})
+        self.assertEqual((status, result["share"]), (200, 0))
+
     def test_extract_with_openai_compatible_api(self):
         self.use_openai()
         image_id = self.analyze()["id"]
         Upstream.calls.clear()
+        Upstream.replies[:] = [json.dumps({**GOOD, "prefix_en": "flat shapes"})]
         status, _, result = self.request("POST", "/api/extract", {"id": image_id, "language": "bilingual", "description": "海报"})
         self.assertEqual(status, 200, result)
         self.assertEqual(result["card"]["category"], "2D 绘制与动画")
@@ -206,6 +221,19 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(Image.open(io.BytesIO(jpeg)).format, "JPEG")
         self.assertIn("【候选色】", text_part["text"])
         self.assertIn("【图片描述】\n海报", text_part["text"])
+
+    def test_bilingual_repairs_missing_english_once_then_reports_failure(self):
+        self.use_openai()
+        body = {"id": self.analyze()["id"], "language": "bilingual"}
+        Upstream.replies[:] = [json.dumps(GOOD), json.dumps({**GOOD, "prefix_en": "flat shapes"})]
+        status, _, result = self.request("POST", "/api/extract", body)
+        self.assertEqual((status, result["attempts"], result["card"]["prefixEn"]), (200, 2, "flat shapes"))
+        self.assertIn("prefix_en", Upstream.calls[-1]["body"]["messages"][-1]["content"][0]["text"])
+        Upstream.calls.clear()
+        Upstream.replies[:] = [json.dumps({**GOOD, "prefix_en": value}) for value in (" ", "只有中文")]
+        status, _, result = self.request("POST", "/api/extract", body)
+        self.assertEqual((status, len(Upstream.calls)), (400, 2))
+        self.assertIn("prefix_en", result["error"])
 
     def test_card_reserves_space_for_explicit_prompt_lines(self):
         data = self.analyze()

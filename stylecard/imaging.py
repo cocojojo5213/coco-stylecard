@@ -14,6 +14,7 @@ from .i18n import tr
 ANALYSIS_MAX = 360
 PREVIEW_MAX = 1536
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".avif"}
+EXPORT_SUFFIXES = (".palette.png", ".stylecard.png")
 
 
 def open_image(source, *, max_pixels: int | None = None) -> Image.Image:
@@ -77,13 +78,16 @@ def png_bytes(img: Image.Image) -> bytes:
 
 
 def find_images(paths, recursive: bool = False) -> list[Path]:
-    """Expands files and folders into a sorted list of image paths."""
+    """Ignore generated cards in directories, but honor explicit file arguments."""
     found: list[Path] = []
     for raw in paths:
         p = Path(raw)
         if p.is_dir():
             pattern = "**/*" if recursive else "*"
-            found += sorted(f for f in p.glob(pattern) if f.is_file() and f.suffix.lower() in IMAGE_SUFFIXES)
+            found += sorted(
+                f for f in p.glob(pattern)
+                if f.suffix.lower() in IMAGE_SUFFIXES and not f.name.lower().endswith(EXPORT_SUFFIXES) and f.is_file()
+            )
         elif p.is_file():
             found.append(p)
         else:

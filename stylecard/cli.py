@@ -75,7 +75,7 @@ def cmd_palette(args) -> int:
     used: set[Path] = set()
     for path in find_images(args.paths, args.recursive):
         try:
-            ref = load_reference(path)
+            ref = load_reference(path, with_preview=args.card is not None)
             summary = ref.summary(args.count, args.lang)
             if args.card is not None:
                 base = _output_base(args.card, path, used)

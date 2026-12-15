@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -49,6 +50,32 @@ class CliTest(unittest.TestCase):
         self.assertIn("a.png", out)
         self.assertIn("色卡：主色", out)
         self.assertEqual(sorted(p.name for p in out_dir.iterdir()), ["a.palette.png", "b.palette.png"])
+
+    def test_repeat_batch_ignores_exports_but_explicit_inputs_still_work(self):
+        folder = self.dir / "refs"
+        folder.mkdir()
+        Image.new("RGB", (10, 10), "red").save(folder / "demo.png")
+        for _ in range(2):
+            code, out, err = run("palette", str(folder), "--card", "--json")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["file"], str(folder / "demo.png"))
+        self.assertFalse((folder / "demo.palette.palette.png").exists())
+        nested = folder / "out"
+        nested.mkdir()
+        (nested / "demo.STYLECARD.PNG").write_bytes(b"ignored")
+        code, out, err = run("palette", str(folder), "-r", "--json")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["file"], str(folder / "demo.png"))
+        code, out, err = run("palette", str(folder / "demo.palette.png"), "--json")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["width"], 1600)
+
+    def test_summary_only_does_not_build_preview(self):
+        with patch("stylecard.extract.preview_image") as preview:
+            for flags in ([], ["--json"]):
+                code, _, err = run("palette", str(self.dir / "a.png"), *flags)
+                self.assertEqual(code, 0, err)
+            preview.assert_not_called()
 
     def test_english_palette_uses_the_same_measured_colors(self):
         options = ("palette", str(self.dir / "a.png"), "-n", "3", "--json")

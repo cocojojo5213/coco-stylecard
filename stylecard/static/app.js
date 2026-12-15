@@ -4,6 +4,9 @@ import { applyLanguage, measurement, tr, uiLanguage } from './i18n.js';
 const $ = (id) => document.getElementById(id);
 const HISTORY_KEY = 'stylecard.history.v1';
 const HISTORY_MAX = 30;
+// Hold original Files only in this tab. Never put their contents in localStorage.
+const ORIGINAL_BUDGET = 64 * 1024 * 1024;
+const originals = new Map();
 const PROVIDER_LABELS = { anthropic: 'Anthropic', gemini: 'Gemini' };
 const BASE_URL_HINTS = {
   openai: [
@@ -62,12 +65,10 @@ const state = {
   id: null,
   file: null,
   fileName: '',
-  width: 0,
-  height: 0,
   previewUrl: '',
   sample: null,
   analysis: null,
-  snapshot: null,
+  thumbnailOnly: false,
   palette: [],
   source: 'auto',
   card: null,
@@ -177,9 +178,12 @@ async function callWithImage(path, data, signal = imageController.signal) {
   const post = (id) => api(path, { method: 'POST', json: { id, ...data }, signal });
   let result;
   try {
-    result = await post(id);
+    // A thumbnail-only restore has no server session until a PNG is requested.
+    if (id) result = await post(id);
   } catch (err) {
     if (err.status !== 404 || !file) throw err;
+  }
+  if (!result) {
     signal.throwIfAborted();
     if (id === state.id) {
       const refreshed = await analyzeFile(file, signal);
@@ -324,7 +328,7 @@ function renderLanguage(language) {
     $('langSelect').value = language;
     state.lang = language;
   }
-  if (state.id) $('dropzone').removeAttribute('aria-label');
+  if (state.file) $('dropzone').removeAttribute('aria-label');
   if (state.settings) renderModelChip();
   if (exporting) $('downloadPngBtn').textContent = tr('生成中…', 'Rendering…');
   $('status').textContent = tr(...statusText);
@@ -332,7 +336,7 @@ function renderLanguage(language) {
 }
 
 function renderAll() {
-  const has = Boolean(state.id);
+  const has = Boolean(state.file);
   $('emptyResult').hidden = has;
   $('resultBody').hidden = !has;
   if (!has) return;
@@ -463,7 +467,7 @@ function renderPalette() {
 
 function renderCandidates() {
   const used = new Set(state.palette.map((p) => p.hex));
-  const { candidates } = state.snapshot || state.analysis;
+  const { candidates } = state.analysis;
   $('candidateList').replaceChildren(
     ...candidates.map((c) =>
       el('button', {
@@ -490,7 +494,7 @@ function statCard(name, value, detail) {
 }
 
 function renderStats() {
-  const { stats: s, labels: l, candidates } = state.snapshot || state.analysis;
+  const { stats: s, labels: l, candidates } = state.analysis;
   const warm = pct(s.warm_share) || '0%';
   const cool = pct(s.cool_share) || '0%';
   $('stats').replaceChildren(
@@ -593,7 +597,11 @@ function renderModelChip() {
 }
 
 function updateHistoryCount() {
-  const n = readHistory().length;
+  const items = readHistory();
+  for (const id of originals.keys()) {
+    if (!items.some((item) => item.id === id)) originals.delete(id);
+  }
+  const n = items.length;
   const pill = $('historyCount');
   pill.hidden = n === 0;
   pill.textContent = String(n);
@@ -615,7 +623,9 @@ function markEdited(rerender = true) {
 async function updateShare(swatch) {
   const { hex } = swatch;
   try {
-    const { share } = await callWithImage('/api/locate', { hex });
+    const candidate = state.analysis.candidates.find((c) => c.hex === hex);
+    if (!candidate && state.thumbnailOnly) return;
+    const { share } = candidate || await callWithImage('/api/locate', { hex });
     const index = state.palette.indexOf(swatch);
     if (index < 0 || swatch.hex !== hex) return;
     swatch.share = share;
@@ -678,7 +688,7 @@ function toggleCandidate(c) {
 }
 
 async function resetPalette() {
-  if (!state.id || loading) return;
+  if (!state.id || state.thumbnailOnly || state.busy || loading) return;
   const seq = ++resetSeq;
   try {
     const count = $('countSelect').value;
@@ -686,7 +696,6 @@ async function resetPalette() {
     if (seq !== resetSeq) return;
     state.palette = palette;
     state.source = 'auto';
-    state.snapshot = null;
     renderPalette();
     renderCandidates();
     renderStats();
@@ -699,11 +708,19 @@ async function resetPalette() {
 
 // ---------- image loading ----------
 function updateControls() {
-  $('extractBtn').disabled = !state.id || loading || Boolean(state.busy);
+  const locked = loading || Boolean(state.busy);
+  $('extractBtn').disabled = !state.id || state.thumbnailOnly || locked;
   $('sampleBtn').disabled = loading;
   $('cancelBtn').hidden = !state.busy;
-  $('countSelect').disabled = loading;
-  $('resultBody').inert = loading;
+  $('countSelect').disabled = state.thumbnailOnly || locked;
+  $('resetPaletteBtn').disabled = state.thumbnailOnly || locked;
+  $('langSelect').disabled = locked;
+  $('description').disabled = locked;
+  $('resultBody').inert = locked;
+  $('pickHint').hidden = !state.sample || state.thumbnailOnly || locked;
+  $('preview').classList.toggle('can-sample', !$('pickHint').hidden);
+  $('archiveNotice').hidden = !state.thumbnailOnly;
+  $('attachBtn').disabled = locked;
 }
 
 function showPreview(url) {
@@ -719,7 +736,7 @@ function showPreview(url) {
   $('loupe').hidden = true;
 }
 
-async function loadFile(file, restore = null) {
+async function loadFile(file, restore = null, thumbnailOnly = false) {
   if (!file || !(file.type || '').startsWith('image/')) return toast(tr('请选择图片文件', 'Choose an image file.'));
   flushHistorySave();
   imageController.abort();
@@ -730,31 +747,35 @@ async function loadFile(file, restore = null) {
   loading = true;
   updateControls();
   hideLoupe();
-  setStatus('正在分析像素…', 'busy', 'Analyzing pixels…');
+  if (thumbnailOnly) setStatus('正在恢复记录…', 'busy', 'Restoring card…');
+  else setStatus('正在分析像素…', 'busy', 'Analyzing pixels…');
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();
     image.src = url;
+    const archived = thumbnailOnly && Boolean(restore?.candidates && restore.stats && restore.labels);
     const [result, sample] = await Promise.all([
-      analyzeFile(file, signal),
+      archived ? restore : analyzeFile(file, signal),
       image.decode().then(() => image, () => null),
     ]);
     if (signal.aborted) return;
+    if (restore && !thumbnailOnly && !matchesOriginal(restore, result)) {
+      setStatus('这张图片与历史记录不符，请选择原始文件。', 'error',
+        'This image does not match the saved card. Choose the original file.');
+      return;
+    }
     if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
     state.previewUrl = url;
     state.sample = sample;
     showPreview(state.previewUrl);
     $('sourceMeta').hidden = false;
-    $('pickHint').hidden = !sample;
-    $('imgMeta').textContent = `${result.width} × ${result.height}`;
+    $('imgMeta').textContent = result.width && result.height ? `${result.width} × ${result.height}` : '';
     Object.assign(state, {
-      id: result.id,
+      id: archived ? null : result.id,
       file,
       fileName: restore?.fileName || file.name || 'image',
-      width: result.width,
-      height: result.height,
       analysis: result,
-      snapshot: restore?.candidates && restore.stats && restore.labels ? restore : null,
+      thumbnailOnly,
       palette: restore?.palette || result.palette,
       source: restore?.source || 'auto',
       card: restore?.card || null,
@@ -763,15 +784,26 @@ async function loadFile(file, restore = null) {
       historyId: restore?.id || null,
     });
     renderAll();
-    if (restore) {
-      setStatus('已从历史记录恢复。重新提取或重置色卡时将分析缩略图。', '',
-        'Restored from history. Resetting the palette or extracting again uses the thumbnail.');
+    if (thumbnailOnly) {
+      setStatus('已恢复存档色卡和测量值。', '', 'Restored the saved palette and measurements.');
+    } else if (restore) {
+      if (state.historyId) rememberOriginal(state.historyId, file);
+      for (const p of state.palette) {
+        if (p.share == null) updateShare(p);
+      }
+      if (!restore.sha256) scheduleHistorySave();
+      setStatus('已关联原图，保留了色卡和编辑内容。', '', 'Original attached. Your palette and edits are preserved.');
     } else {
       const n = result.candidates.length;
       setStatus(`像素分析完成：${result.width}×${result.height}，识别出 ${n} 个候选色`, '',
         `Analysis complete · ${n} candidate color${n === 1 ? '' : 's'} found`);
     }
   } catch (err) {
+    if (!signal.aborted && restore && originals.get(restore.id) === file) {
+      // A File can become unreadable if the source was moved or edited on disk.
+      originals.delete(restore.id);
+      return restoreHistory(restore);
+    }
     if (!signal.aborted) setStatus(err.message, 'error');
   } finally {
     if (url !== state.previewUrl) URL.revokeObjectURL(url);
@@ -788,7 +820,7 @@ const pixel = el('canvas', { width: 1, height: 1 }).getContext('2d', { willReadF
 function samplePoint(event) {
   const img = $('preview');
   const { sample } = state;
-  if (!sample || loading) return null;
+  if (!sample || loading || state.busy || state.thumbnailOnly) return null;
   const rect = img.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
   const x = Math.floor(((event.clientX - rect.left) / rect.width) * sample.naturalWidth);
@@ -829,7 +861,7 @@ function onPreviewMove(event) {
 
 // ---------- model extraction ----------
 async function extractStyle() {
-  if (!state.id || state.busy || loading) return;
+  if (!state.id || state.thumbnailOnly || state.busy || loading) return;
   if (!modelReady()) {
     if (state.settings?.hosted) {
       setStatus('服务器暂未配置视觉模型，可继续取色、手动填写风格卡或导出。', 'error',
@@ -840,6 +872,8 @@ async function extractStyle() {
     return;
   }
   const controller = new AbortController();
+  resetSeq++;
+  hideLoupe();
   state.busy = controller;
   updateControls();
   const started = Date.now();
@@ -864,7 +898,6 @@ async function extractStyle() {
       card: result.card,
       palette: result.palette,
       source: 'model',
-      snapshot: null,
       model: result.model,
       lang: language === 'en' ? 'en' : 'zh',
       historyId: null,
@@ -888,6 +921,25 @@ async function extractStyle() {
 }
 
 // ---------- history ----------
+function rememberOriginal(id, file) {
+  originals.delete(id);
+  originals.set(id, file);
+  let bytes = 0;
+  for (const original of originals.values()) bytes += original.size;
+  while (bytes > ORIGINAL_BUDGET) {
+    const oldest = originals.keys().next().value;
+    bytes -= originals.get(oldest).size;
+    originals.delete(oldest);
+  }
+}
+
+function matchesOriginal(saved, result) {
+  if (saved.sha256) return saved.sha256 === result.sha256;
+  // Older entries predate fingerprints. Check their measured colors and areas.
+  return saved.candidates?.length === result.candidates.length && saved.candidates.every((c, i) =>
+    c.hex === result.candidates[i].hex && c.share === result.candidates[i].share);
+}
+
 function readHistory() {
   try {
     const items = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
@@ -932,18 +984,21 @@ function cancelHistorySave() {
 
 function saveHistory() {
   cancelHistorySave();
-  if (!state.id) return false;
+  if (!state.file) return false;
   const items = readHistory();
   const thumb = items.find((i) => i.id === state.historyId)?.thumb || thumbnail();
   if (!thumb) {
     toast(tr('浏览器无法生成缩略图，未存入历史记录', 'Could not create a thumbnail. History was not saved.'));
     return false;
   }
-  const { candidates, stats, labels } = state.snapshot || state.analysis;
+  const { candidates, stats, labels, sha256, width, height } = state.analysis;
   const entry = {
     id: state.historyId || `h${Date.now().toString(36)}`,
     time: Date.now(),
     fileName: state.fileName,
+    sha256,
+    width,
+    height,
     thumb,
     card: state.card ? structuredClone(state.card) : null,
     palette: structuredClone(state.palette),
@@ -956,6 +1011,7 @@ function saveHistory() {
   };
   if (!writeHistory([entry, ...items.filter((i) => i.id !== entry.id)])) return false;
   state.historyId = entry.id;
+  if (!state.thumbnailOnly) rememberOriginal(entry.id, state.file);
   return true;
 }
 
@@ -1032,10 +1088,12 @@ function dataUrlToBlob(url) {
 
 async function restoreHistory(item) {
   $('historyDialog').close();
+  const original = originals.get(item.id);
+  if (original) return loadFile(original, item);
   if (!item.thumb) return toast(tr('这条记录没有缩略图', 'This entry has no thumbnail.'));
   try {
     const blob = dataUrlToBlob(item.thumb);
-    await loadFile(new File([blob], item.fileName || 'history.jpg', { type: blob.type }), item);
+    await loadFile(new File([blob], item.fileName || 'history.jpg', { type: blob.type }), item, true);
   } catch (err) {
     toast(tr('无法恢复：', 'Cannot restore: ') + err.message);
   }
@@ -1208,14 +1266,14 @@ function bindEvents() {
     }
   });
   dropzone.addEventListener('click', (e) => {
-    if (!state.id) fileInput.click();
+    if (!state.file) fileInput.click();
     else if (e.target === $('preview') && state.sample) {
       const hex = samplePoint(e);
       if (hex) addColor(hex, '取色');
     }
   });
   dropzone.addEventListener('keydown', (e) => {
-    if (!state.id && (e.key === 'Enter' || e.key === ' ')) {
+    if (!state.file && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
       fileInput.click();
     }
@@ -1226,6 +1284,14 @@ function bindEvents() {
     if (file) loadFile(file);
   });
   $('replaceBtn').addEventListener('click', () => fileInput.click());
+  $('attachBtn').addEventListener('click', () => $('originalInput').click());
+  $('originalInput').addEventListener('change', (e) => {
+    const [file] = e.target.files;
+    e.target.value = '';
+    if (!file || !state.thumbnailOnly || loading) return;
+    const { fileName, palette, source, card, model, lang } = state;
+    loadFile(file, { ...state.analysis, id: state.historyId, fileName, palette, source, card, model, lang });
+  });
 
   for (const type of ['dragenter', 'dragover']) {
     window.addEventListener(type, (e) => {
@@ -1257,7 +1323,7 @@ function bindEvents() {
   });
   window.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !document.querySelector('dialog[open]')) {
-      if (state.id && !state.busy) {
+      if (!$('extractBtn').disabled) {
         e.preventDefault();
         extractStyle();
       }
@@ -1279,7 +1345,7 @@ function bindEvents() {
     outputChosen = true;
     state.lang = $('langSelect').value === 'en' ? 'en' : 'zh';
     if (state.card) renderCard();
-    if (state.id) renderPrompt();
+    if (state.file) renderPrompt();
     scheduleHistorySave();
   });
   $('extractBtn').addEventListener('click', extractStyle);
@@ -1355,7 +1421,8 @@ function bindEvents() {
     btn.disabled = true;
     btn.textContent = tr('生成中…', 'Rendering…');
     try {
-      const blob = await callWithImage('/api/card', { card, palette, language, archivedStats: state.snapshot?.stats });
+      const archivedStats = state.thumbnailOnly ? state.analysis.stats : undefined;
+      const blob = await callWithImage('/api/card', { card, palette, language, archivedStats });
       download(blob, `${name}.stylecard.png`);
     } catch (err) {
       if (err.name !== 'AbortError') toast(err.message);
