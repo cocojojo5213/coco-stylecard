@@ -70,9 +70,9 @@ class ReferenceStore:
             self._items.pop(key, None)
 
 
-def analyze_upload(data: bytes | bytearray, count, *, detail=False, max_pixels: int | None = None) -> tuple[Reference, dict]:
+def analyze_upload(data: bytes | bytearray, count, *, detail=False, joint=1, max_pixels: int | None = None) -> tuple[Reference, dict]:
     """The browser can reattach the exact original without persisting the file."""
-    ref = load_reference(data, max_pixels=max_pixels, detail=detail)
+    ref = load_reference(data, max_pixels=max_pixels, detail=detail, joint=joint)
     return ref, {**ref.summary(count), "sha256": hashlib.sha256(data).hexdigest()}
 
 
@@ -208,6 +208,7 @@ class Handler(BaseHTTPRequestHandler):
         if route == "POST /api/analyze":
             count = parse_count(parse_qs(url.query).get("count", ["auto"])[0])
             ref, summary = analyze_upload(self._read_body(MAX_IMAGE_BYTES), count,
+                                          joint=int(parse_qs(url.query).get("joint", ["1"])[0]),
                                           detail=parse_qs(url.query).get("detail") == ["true"])
             return self._json(200, {"id": self.store.add(ref), **summary})
         if route in ("POST /api/palette", "POST /api/locate", "POST /api/extract", "POST /api/card"):

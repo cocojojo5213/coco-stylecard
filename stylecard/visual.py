@@ -1,0 +1,128 @@
+"""Spatial measurements from visible pixels, independent of model output."""
+
+import json
+
+import numpy as np
+from PIL import Image
+
+from .color import rgb_to_oklab
+
+
+def _round(value):
+    return round(float(value), 5)
+
+
+def _center(weights):
+    mass = weights.sum()
+    if mass <= 1e-6:
+        return None
+    h, w = weights.shape
+    return [_round((weights.sum(axis=0) @ (np.arange(w) + .5)) / (mass * w)),
+            _round((weights.sum(axis=1) @ (np.arange(h) + .5)) / (mass * h))]
+
+
+def _differences(light, mask, step):
+    """Attribute each valid pair's contrast to both endpoints, without wrapping."""
+    total = np.zeros_like(light)
+    count = np.zeros_like(light)
+    horizontal = vertical = 0
+    hard = 0
+    for axis in (0, 1):
+        a, b = [slice(None)] * 2, [slice(None)] * 2
+        a[axis], b[axis] = slice(None, -step), slice(step, None)
+        a, b = tuple(a), tuple(b)
+        valid = mask[a] & mask[b]
+        diff = np.abs(light[a] - light[b]) * valid
+        edges = np.count_nonzero(diff >= .08)
+        if axis == 0:
+            horizontal = edges
+        else:
+            vertical = edges
+        hard += np.count_nonzero(diff >= .22)
+        for side in (a, b):
+            total[side] += diff
+            count[side] += valid
+    pairs = count.sum() / 2
+    edges = horizontal + vertical
+    return (np.divide(total, count, out=np.zeros_like(total), where=count > 0),
+            count > 0, {"contrast": _round(total.sum() / (2 * pairs)) if pairs else None,
+                        "edgeDensity": _round(edges / pairs) if pairs else None,
+                        "strongFraction": _round(hard / edges) if edges else None,
+                        "horizontalFraction": _round(horizontal / edges) if edges else None})
+
+
+def _locations(image, candidates):
+    """Locate candidate colors using unblended samples, separate from cluster area."""
+    scale = min(1, 192 / max(image.size))
+    w, h = (max(1, round(n * scale)) for n in image.size)
+    px = np.asarray(image.resize((w, h), Image.Resampling.NEAREST))
+    mask = px[..., 3] >= 128 if image.mode == "RGBA" else np.ones((h, w), bool)
+    y, x = np.nonzero(mask)
+    if not len(x):
+        return {}
+    lab = rgb_to_oklab(px[mask, :3]).astype(np.float32)
+    best = np.full(len(x), .05 ** 2, dtype=np.float32)
+    chosen = np.full(len(x), -1, dtype=int)
+    for i, c in enumerate(candidates):
+        d = lab - np.asarray(c.lab, dtype=np.float32)
+        distance = np.einsum("ij,ij->i", d, d)
+        closer = distance < best
+        best[closer] = distance[closer]
+        chosen[closer] = i
+    cells = ((y + .5) * 3 / h).astype(int) * 3 + ((x + .5) * 3 / w).astype(int)
+    locations = {}
+    for i, c in enumerate(candidates):
+        hits = cells[chosen == i]
+        if len(hits):
+            distribution = np.bincount(hits, minlength=9) / len(hits)
+            locations[c.hex] = [_round(v) for v in distribution]
+    return locations
+
+
+def measure_visual(image: Image.Image, candidates=()) -> dict:
+    # Resize before converting to arrays. Pillow resamples RGBA with premultiplied alpha.
+    mode = "RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB"
+    if image.mode != mode:
+        image = image.convert(mode)
+    scale = min(1, 384 / max(image.size))
+    size = tuple(max(1, round(n * scale)) for n in image.size)
+    px = np.asarray(image.resize(size, Image.Resampling.BOX))
+    mask = px[..., 3] >= 128 if mode == "RGBA" else np.ones(px.shape[:2], bool)
+    result = {"schema": 1, "size": list(size), "visible": _round(mask.mean())}
+    if candidates:
+        result["colorCells"] = _locations(image, candidates)
+    if not mask.any():
+        return result
+    light = (px[..., :3] @ np.array([.2126, .7152, .0722], dtype=np.float32)) / 255
+    fine, valid, edges = _differences(light, mask, 1)
+    medium, _, mid = _differences(light, mask, 4)
+    broad, _, large = _differences(light, mask, 16)
+    activity = fine + medium + broad
+    baseline = np.median(light[mask])
+    highlights = np.maximum(light - baseline - .05, 0) * mask
+    shadows = np.maximum(baseline - light - .05, 0) * mask
+    grid = []
+    for rows in np.array_split(np.arange(size[1]), 3):
+        for cols in np.array_split(np.arange(size[0]), 3):
+            area = np.ix_(rows, cols)
+            seen, neighbors = mask[area], valid[area]
+            grid.append({"luma": _round(light[area][seen].mean()) if seen.any() else None,
+                         "detail": _round(fine[area][neighbors].mean()) if neighbors.any() else None})
+    rgb = px[..., :3]
+    chroma = (rgb.max(axis=2) - rgb.min(axis=2)) / 255
+    vivid = np.maximum(chroma - np.median(chroma[mask]) - .06, 0) * mask
+    result.update(chromaCenter=_center(vivid), activityCenter=_center(activity), brightCenter=_center(highlights),
+                  darkCenter=_center(shadows), grid=grid, edges=edges,
+                  texture=[edges["contrast"], mid["contrast"], large["contrast"]],
+                  quietFraction=_round((activity[valid] < .045).mean()) if valid.any() else None)
+    return result
+
+
+def visual_prompt(profiles):
+    return ("\n【空间实测】按输入图顺序，坐标从左上到右下归一化。grid 为从左到右、从上到下的九宫格，"
+            "luma 为亮度，detail 为相邻亮度差。activityCenter 是局部反差重心，brightCenter、darkCenter "
+            "是亮暗偏差重心，chromaCenter 为相对高彩区域重心。quietFraction 为低反差面积比例。texture 是间隔 1、4、16 像素的平均亮度差。"
+            "edgeDensity 为边缘密度，strongFraction 为其中强边比例，horizontalFraction 为水平边响应比例。"
+            "colorCells 是每种候选色的近似匹配点在九宫格内的分布，各色分别归一化，不代表全图面积。说明点缀色出现在哪里。"
+            "结合图像说明亮暗位置、留白、边缘软硬和各区细节变化。不要照抄数值，不能仅据此推断主体、"
+            "光源方向、景深或材料。null 表示证据不足。\n" + json.dumps(profiles, separators=(",", ":")))

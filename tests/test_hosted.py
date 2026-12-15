@@ -50,6 +50,7 @@ class HostedTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["failed"], 1)
         self.assertEqual([r["ok"] for r in result["results"]], [True, False])
         self.assertNotIn("stats", result["results"][0])
+        self.assertEqual(len(result["results"][0]["visual"][0]["grid"]), 9)
         self.assertEqual((await client.post("/v1/joint", headers=headers, json=body)).status_code, 400)
         for invalid in ([], [good, good], [good] * 5, [{"id": "x", "url": "invalid"}]):
             response = await client.post("/v1/batch", headers=headers, json={"images": invalid})

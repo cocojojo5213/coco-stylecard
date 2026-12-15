@@ -67,10 +67,19 @@ class WorkspaceTest(unittest.TestCase):
         page.reload()
         expect(page.locator("html")).to_have_class("dark")
 
+    def test_visual_grid(self):
+        page = self.page
+        page.locator("#visual summary").click()
+        expect(page.locator(".visual-grid strong")).to_have_count(9)
+        expect(page.locator(".visual-grid")).to_be_visible()
+        page.locator("#uiLangBtn").click()
+        expect(page.locator("#visual summary")).to_contain_text("构图与细节")
+
     def test_joint_workspace(self):
         page = self.page
         page.locator("#jointInput").set_input_files([DOCS / "sunset.png", DOCS / "tidal-light.png"])
         expect(page.locator("#imgMeta")).to_have_text("1536 × 768")
+        expect(page.locator("#visual summary")).to_have_count(2)
         page.route("**/api/extract", lambda r: r.fulfill(json={
             "card":{"name":"Joint", "lighting":"Soft", "prefix":"Ink"},
             "palette":[{"role":"main","hex":"#568486","share":0.2}], "model":"mock", "seconds":1}))

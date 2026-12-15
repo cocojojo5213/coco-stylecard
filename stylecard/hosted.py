@@ -177,10 +177,10 @@ def create_app() -> FastAPI:
                 "modelReady": ready, "apiTokenRequired": bool(token)}
 
     @app.post("/api/analyze", include_in_schema=False)
-    async def analyze(request: Request, count: str = "auto", detail: bool = False):
+    async def analyze(request: Request, count: str = "auto", detail: bool = False, joint: int = 1):
         limit = parse_count(count)
         async with slots:
-            ref, summary = await run_in_threadpool(analyze_upload, await _image_body(request), limit, detail=detail, max_pixels=MAX_PIXELS)
+            ref, summary = await run_in_threadpool(analyze_upload, await _image_body(request), limit, detail=detail, joint=joint, max_pixels=MAX_PIXELS)
         key = store.add(ref)
         asyncio.get_running_loop().call_later(PREVIEW_SECONDS, store.discard, key)
         return {"id": key, **summary}
@@ -240,7 +240,7 @@ def create_app() -> FastAPI:
     async def capabilities(request: Request):
         """Inspect limits and model availability without uploading an image."""
         return {"version": __version__, "model_ready": ready and not getattr(request.state, "palette_only", False), "api_only": api_only,
-                "max_pixels": MAX_PIXELS, "max_image_bytes": MAX_UPLOAD, "max_set_bytes": MAX_SET,
+                "visual_schema": 1, "max_pixels": MAX_PIXELS, "max_image_bytes": MAX_UPLOAD, "max_set_bytes": MAX_SET,
                 "operations": {"palette": {"model": False}, "extract": {"model": True},
                                "batch": {"model": False, "images": [1, 4]},
                                "joint": {"model": True, "images": [2, 4]}}}

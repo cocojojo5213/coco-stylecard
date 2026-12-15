@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image
 
 from . import providers
+from .visual import measure_visual, visual_prompt
 from .color import Analysis, analyze, describe_stats, select_palette
 from .imaging import analysis_pixels, jpeg_base64, open_image, preview_image
 from .prompt import STYLE_FIELDS, build_repair_request, build_request, localized_palette, normalize_card, parse_model_json
@@ -24,6 +25,7 @@ class Reference:
     preview: Image.Image | None
     regions: dict | None = None
     _model_image: tuple[str, str] | None = field(default=None, repr=False)
+    visual: list[dict] = field(default_factory=list)
 
     @property
     def model_image(self) -> tuple[str, str]:
@@ -38,6 +40,7 @@ class Reference:
         a = self.analysis
         return {
             **({"regions": self.regions} if self.regions else {}),
+            "visual": self.visual,
             "width": self.width,
             "height": self.height,
             "candidates": [c.to_dict() for c in a.candidates],
@@ -67,21 +70,34 @@ def region_colors(img: Image.Image) -> dict:
 
 
 def load_reference(source, *, max_pixels: int | None = None, with_preview: bool = True,
-                   box=None, detail: bool = False) -> Reference:
+                   box=None, detail: bool = False, joint: int = 1) -> Reference:
     """Analyze bytes or a path. Summary-only callers can skip rendering the preview."""
     img = open_image(source, max_pixels=max_pixels)
     if box is not None:
         if len(box) != 4 or not (0 <= box[0] < box[2] <= img.width and 0 <= box[1] < box[3] <= img.height):
             raise ValueError("Invalid crop box / 选区超出图片范围")
         img = img.crop(tuple(box))
-    return _measure(img, with_preview, detail)
+    return _measure(img, with_preview, detail, joint)
 
 
-def _measure(img, with_preview, detail):
+def _measure(img, with_preview, detail, joint):
     pixels = analysis_pixels(img, 720 if detail else 360)
     analysis = analyze(pixels, k=28 if detail else 18, detail=detail)
+    if joint == 1:
+        profiles = [measure_visual(img, analysis.candidates)]
+    else:
+        if joint not in (2, 3, 4) or img.size != (1536, 768 if joint == 2 else 1536):
+            raise ValueError("Invalid reference grid / 多图布局无效")
+        profiles = []
+        for i in range(joint):
+            x, y = i % 2 * 768, i // 2 * 768
+            tile = img.crop((x, y, x + 768, y + 768)).convert("RGBA")
+            bounds = tile.getchannel("A").getbbox()
+            if not bounds:
+                raise ValueError("Empty reference / 参考图为空")
+            profiles.append(measure_visual(tile.crop(bounds), analysis.candidates))
     return Reference(img.width, img.height, analysis, preview_image(img) if with_preview else None,
-                     regions=region_colors(img) if detail else None)
+                     regions=region_colors(img) if detail else None, visual=profiles)
 
 
 def joint_reference(paths, *, detail=False, max_pixels=None) -> Reference:
@@ -95,13 +111,15 @@ def joint_reference(paths, *, detail=False, max_pixels=None) -> Reference:
         x = i % 2 * 768 + (768 - image.width) // 2
         y = i // 2 * 768 + (768 - image.height) // 2
         sheet.paste(image, (x, y))
-    return _measure(sheet, True, detail)
+    return _measure(sheet, True, detail, len(paths))
 
 
 def extract_style(ref: Reference, cfg: dict, *, count="auto", language: str = "zh", description: str = "",
                   timeout: float = 180, on_retry=None, joint: int = 1) -> dict:
     """Asks the vision model for a style card grounded in the measurements and candidate colors.
     An unusable answer is sent back once for repair."""
+    if type(joint) is not int or (ref.visual and joint != len(ref.visual)):
+        raise ValueError("Reference count mismatch / 参考图数量不一致")
     a = ref.analysis
     request = build_request(
         ref.model_image,
@@ -125,6 +143,8 @@ def extract_style(ref: Reference, cfg: dict, *, count="auto", language: str = "z
         request["system"] += (f"\n本次有 {joint} 张独立参考图。忽略白色补边。测量按各图在拼版中可见像素面积汇总。"
                               "逐张比较配色、光影、构图和肌理，prefix 只写共性，differences 字段按图号描述差异。"
                               "若共性有限请明确说明，不要将一张图的特征误判为共同风格。")
+    if ref.visual:
+        request["messages"][0]["content"][-1]["text"] += visual_prompt(ref.visual)
     started = time.monotonic()
     text = providers.chat(cfg, request, timeout)
     attempts = 1
@@ -137,6 +157,7 @@ def extract_style(ref: Reference, cfg: dict, *, count="auto", language: str = "z
         attempts = 2
         card, palette = normalize_card(parse_model_json(text), a.candidates, a.histogram, count, language=language)
     return {
+        "visual": ref.visual,
         "card": card,
         "palette": palette,
         "model": cfg["model"],

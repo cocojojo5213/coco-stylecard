@@ -53,3 +53,16 @@ Install with python -m pip install ".[agent]" on the client. Configure the MCP h
 Start with capabilities, then palettes with {"paths":["first.png","second.jpg"]}. IDs start at "1". Use region_palette with {"path":"first.png","box":[0,0,100,100]} for precise crops. The bridge reads up to 20 MiB total per set. Missing or unreadable local files stop the call before upload. The optional extract tool accepts paths, language, detail and description. It selects joint extraction for multiple paths.
 
 Run python -m tests.mcp_smoke with both server and agent extras installed to verify the stdio exchange against a temporary loopback service.
+
+## Spatial measurements (visual schema 1)
+
+GET /v1/capabilities advertises visual_schema. Read visual[0] on a single result or each batch row. Joint results have one profile per input in the same order, after removing transparent grid padding. For joint images, the palette is shared but positions are local to each tile. Older archived cards may have no profile.
+
+- size gives the analysis width and height, at most 384 pixels on the long side. visible is the fraction passing the alpha threshold of 128 after area reduction. Very thin lines may disappear. Missing measurements are null. If no samples survive, only size, schema, visible and optional colorCells are available.
+- grid has nine cells in reading order. luma uses gamma-encoded RGB weights 0.2126, 0.7152 and 0.0722. detail is the average absolute luma difference to visible horizontal and vertical neighbors. Both range from zero to one. These are separate from global OKLab measurements.
+- activityCenter, brightCenter, darkCenter and chromaCenter are normalized [x,y] weighted centers from the upper left. Bright and dark weights use luma deviations more than 0.05 above or below the median. Chroma uses RGB channel range exceeding its median by 0.06. Activity sums the local differences at three scales. A centered result can also come from balanced activity at opposite edges.
+- quietFraction counts pixels with neighbors and summed activity below 0.045. Quiet areas can include smooth parts of a subject. texture lists mean absolute luma differences at offsets 1, 4 and 16. Compare at similar analysis sizes. These measures alone cannot identify material, focus distance, lens parameters or lighting direction.
+- edges.edgeDensity is the fraction of adjacent valid pairs differing by at least 0.08. strongFraction is the share of these reaching 0.22. horizontalFraction counts the share detected across rows, so a horizontal stripe scores high. Diagonal edges contribute to both directions.
+- colorCells maps each matched candidate HEX to nine fractions in reading order. Each visible sample on a separate nearest-pixel grid (long side at most 192) votes for its closest candidate within 0.05 OKLab distance. Each color sums to approximately one independently. Use palette share for global coverage. A tiny accent can be absent from this smaller grid. Treat positions as estimates and check the reference before assigning a subject or role.
+
+For example, if a swatch has a share of 0.01 and its third colorCells entry is 1, it represents about 1% of the overall image and all its matched position samples are in the upper right.

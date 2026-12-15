@@ -120,7 +120,7 @@ def cmd_extract(args) -> int:
             result = extract_style(ref, cfg, count=args.count, language=args.lang, description=args.describe or "",
                                    joint=len(images) if args.joint else 1)
             card, palette = result["card"], result["palette"]
-            doc = card_document(card, palette)
+            doc = {**card_document(card, palette), "visual": ref.visual}
             if args.out is not None:
                 base = _output_base(args.out, path, used)
                 Path(f"{base}.stylecard.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", "utf-8")

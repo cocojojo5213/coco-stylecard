@@ -163,9 +163,9 @@ async function api(path, { method = 'GET', json, body, headers = {}, signal } = 
   return type.includes('json') ? res.json() : res.blob();
 }
 
-function analyzeFile(file, signal, detail = state.analysis?.detail || false) {
+function analyzeFile(file, signal, detail = state.analysis?.detail || false, joint = state.analysis?.joint || 1) {
   const count = encodeURIComponent($('countSelect').value);
-  return api(`/api/analyze?count=${count}&detail=${detail}`, {
+  return api(`/api/analyze?count=${count}&detail=${detail}&joint=${joint}`, {
     method: 'POST',
     body: file,
     headers: { 'content-type': file.type || 'application/octet-stream' },
@@ -321,6 +321,7 @@ function cardDocument() {
     if (doc.category) doc.category = categoryLabel(doc.category, state.lang);
     if (state.card.prefixEn?.trim()) doc.prefix_en = state.card.prefixEn.trim();
   }
+  doc.visual = state.analysis.visual;
   doc.palette = outputPalette();
   return doc;
 }
@@ -502,7 +503,53 @@ function statCard(name, value, detail) {
   );
 }
 
+function renderVisual(profiles = []) {
+  const percent = v => v == null ? '—' : (100 * v).toFixed(1) + '%';
+  const position = point => {
+    if (!point) return '—';
+    const [x, y] = point;
+    const names = tr(['左上','上方','右上','左侧','中央','右侧','左下','下方','右下'],
+      ['Top left','Top','Top right','Left','Center','Right','Bottom left','Bottom','Bottom right']);
+    return names[Math.floor(y * 3) * 3 + Math.floor(x * 3)];
+  };
+  const metric = (label, value) => el('div', {}, el('dt', {}, label), el('dd', {}, value));
+  $('visual').replaceChildren(...profiles.map((v, index) => {
+    const title = tr('构图与细节', 'Composition and detail') + (profiles.length > 1 ? ' · ' + (index + 1) : '');
+    if (!v.grid) return el('p', {class:'hint'}, title + tr(' · 可见像素不足',' · Too few visible pixels'));
+    const cells = v.grid.map(cell => {
+      const g = Math.round(cell.luma * 255);
+      const style = cell.luma == null ? {} : {background: 'rgb(' + [g,g,g].join(',') + ')', color:g > 121 ? '#111' : '#fff'};
+      return el('div', {style}, el('strong', {}, percent(cell.luma)), el('span', {}, percent(cell.detail)));
+    });
+    const items = [
+      metric(tr('反差重心','Contrast center'), position(v.activityCenter)),
+      metric(tr('低反差区域','Quiet area'), percent(v.quietFraction)),
+      metric(tr('亮部重心','Bright center'), position(v.brightCenter)),
+      metric(tr('暗部重心','Dark center'), position(v.darkCenter)),
+      metric(tr('边缘密度','Edge density'), percent(v.edges.edgeDensity)),
+      metric(tr('强边占比','Strong edges'), percent(v.edges.strongFraction)),
+      metric(tr('水平边占比','Horizontal edges'), percent(v.edges.horizontalFraction)),
+      metric(tr('高彩重心','Chroma center'), position(v.chromaCenter)),
+    ];
+    const locations = Object.entries(v.colorCells || {}).map(([hex, shares]) => {
+      const peak = Math.max(...shares);
+      const i = shares.indexOf(peak);
+      const zone = peak >= .5 ? position([(i % 3 + .5) / 3, (Math.floor(i / 3) + .5) / 3]) : tr('多区', 'Spread');
+      return el('span', {}, el('i', {style:{background:hex}}), hex + ' · ' + zone);
+    });
+    return el('details', {class:'visual-report'},
+      el('summary', {}, title),
+      el('div', {class:'visual-layout'}, el('div', {class:'visual-grid'}, ...cells), el('dl', {}, ...items)),
+      el('p', {class:'hint'}, tr('九宫格上行为亮度，下行为相邻像素的平均亮度差。— 表示数据不足。',
+        'Each cell shows luma above mean neighbor contrast. A dash means insufficient data.')),
+      el('div', {class:'color-locations'}, ...locations),
+      el('p', {class:'hint'}, tr('细节尺度（1 / 4 / 16 像素）','Contrast at 1 / 4 / 16 px') + ' · ' +
+        v.texture.map(percent).join(' / ') + '   (' + v.size.join(' × ') + ')'));
+  }));
+}
+
 function renderStats() {
+  renderVisual(state.analysis.visual);
   const { stats: s, labels: l, candidates } = state.analysis;
   const regions = state.analysis.regions;
   $('regions').replaceChildren();
@@ -783,7 +830,7 @@ async function loadFile(file, restore = null, thumbnailOnly = false, joint = 1) 
     image.src = url;
     const archived = thumbnailOnly && Boolean(restore?.candidates && restore.stats && restore.labels);
     const [result, sample] = await Promise.all([
-      archived ? restore : analyzeFile(file, signal, restore ? Boolean(restore.detail) : $('detail').checked),
+      archived ? restore : analyzeFile(file, signal, restore ? Boolean(restore.detail) : $('detail').checked, thumbnailOnly ? 1 : restore?.joint || joint),
       image.decode().then(() => image, () => null),
     ]);
     if (signal.aborted) return;
@@ -1100,6 +1147,7 @@ function saveHistory() {
     id: state.historyId || `h${Date.now().toString(36)}`,
     time: Date.now(),
     fileName: state.fileName,
+    visual: state.analysis.visual,
     regions: state.analysis.regions,
     joint: state.analysis.joint,
     detail: state.analysis.detail,
